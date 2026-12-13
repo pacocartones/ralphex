@@ -205,7 +205,7 @@ func maybeEmitClaudeMdSetupHint(log Logger) {
 		if !fileExists(claudeMd) {
 			return
 		}
-		if fileExists(codexAgents) {
+		if fileExists(filepath.Join(home, ".codex", "AGENTS.md")) {
 			return
 		}
 		target := "~/.codex/AGENTS.md"
