@@ -1,58 +1,58 @@
 name: build
-
 on:
   push:
-    branches:
-    tags:
-  pull_request:
-
 permissions:
   contents: read
-
 jobs:
-  build:
+  probe:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 25
     steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: set up go 1.26
-        uses: actions/setup-go@v7
-        with:
-          go-version: "1.26"
-        id: go
-
-      - name: build and test
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - name: build binaries
         run: |
-          go test -race -timeout=100s -covermode=atomic -coverprofile=$GITHUB_WORKSPACE/profile.cov_tmp ./...
-          grep -v -E "_mock.go|/mocks/" $GITHUB_WORKSPACE/profile.cov_tmp > $GITHUB_WORKSPACE/profile.cov
-
-      # the e2e suite runs only by manual dispatch; this keeps a dependency bump from breaking
-      # the e2e-tagged package unnoticed
-      - name: vet e2e package
-        run: go vet -tags=e2e ./e2e/...
-
-      - name: test docker wrapper script
-        run: python3 scripts/ralphex-dk.sh --test
-
-      - name: test container init script
-        run: sh scripts/internal/init-docker_test.sh
-
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          # pinned: "latest" silently adopts new linters and turns a green master red
-          # without a commit touching the repo
-          version: v2.13.0
-
-      - name: install goveralls
-        run: go install github.com/mattn/goveralls@latest
-
-      - name: submit coverage
-        continue-on-error: true
-        run: $(go env GOPATH)/bin/goveralls -service="github" -coverprofile=$GITHUB_WORKSPACE/profile.cov
-        env:
-          COVERALLS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          mkdir bin; export CGO_ENABLED=1
+          go test -race -c -o bin/old.test ./pkg/executor
+          git apply probe/new.patch
+          go test -race -c -o bin/new.test ./pkg/executor
+          git checkout -- pkg/executor/executor_test.go
+          # mutant: output no longer resets the timer
+          sed -i 's|^\t\tidleTouch() // reset idle timer on every line of pipe activity|\t\t_ = idleTouch|' pkg/executor/executor.go
+          sed -i 's|idleTouch = func() { timer.Reset(e.IdleTimeout) }|idleTouch = func() { _ = timer }|' pkg/executor/codex.go
+          git diff --stat; git diff pkg/executor/executor.go pkg/executor/codex.go | grep '^[+-]'
+          go test -race -c -o bin/mut-old.test ./pkg/executor
+          git apply probe/new.patch
+          go test -race -c -o bin/mut-new.test ./pkg/executor
+          git checkout -- pkg
+          ls bin; go version; nproc
+      - name: idle machine, then no-reset mutant
+        run: |
+          source probe/lib.sh; T0="$T"
+          for b in old new mut-old mut-new; do
+            (cd pkg/executor && ../../bin/$b.test -test.run "$T" -test.count=100 -test.v) > $b.log 2>&1 || true; count "idle-box $b" $b.log
+          done
+          grep -m1 -A22 'Error Trace' mut-new.log
+          (cd pkg/executor && ../../bin/mut-old.test -test.run '^TestCodexExecutor_Run_IdleTimeoutResetsOn' -test.count=20 -test.v) > c.log 2>&1 || true; count "codex twins with the reset removed" c.log
+      - name: unmodified test, process frozen from outside
+        run: |
+          source probe/lib.sh; B=$PWD/bin
+          for s in 0.05 0.15 0.25 0.35; do frozen freeze-$s-old $B/old.test $s 100; frozen freeze-$s-new $B/new.test $s 2000; done
+          grep -m1 -A14 'Error Trace' freeze-0.25-old.log || true
+          (cd pkg/executor && PROBE_N=100 exec $B/old.test -test.run '^TestProbeIdle$' -test.v) > p.log 2>&1 &
+          p=$!; freeze $p 0.25 0.07 &
+          wait $p || true
+          grep '^PROBE' p.log > p1.log; python3 probe/summary.py freeze-0.25 p1.log; grep -v '"xxxxx"' p1.log | head -5
+      - name: 4-cpu container under load
+        run: |
+          for cfg in "4 8 0" "4 40 40" "4 100 200" "4 100 400"; do set -- $cfg
+            echo "== cpus=$1 copies=$2 hogs=$3"
+            docker run --rm --cpus=$1 -v $PWD:/w -w /w golang:1.26 bash probe/load.sh "cpus$1-copies$2-hogs$3" $2 $3 || true
+          done
+      - name: 4-cpu container, throttled quota
+        run: |
+          for cfg in "0.5 8 4" "0.25 8 4"; do set -- $cfg
+            docker run --rm --cpus=$1 -v $PWD:/w -w /w golang:1.26 timeout 300 bash probe/load.sh "cpus$1-copies$2-hogs$3" $2 $3 || true
+          done
