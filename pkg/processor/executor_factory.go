@@ -209,7 +209,7 @@ func maybeEmitClaudeMdSetupHint(log Logger) {
 			return
 		}
 		target := "~/.codex/AGENTS.md"
-		if codexHome != filepath.Join(home, ".codex") {
+		if codexHome == "" {
 			target = `"` + codexAgents + `"` // quoted so a path with spaces can be pasted into a shell
 		}
 		log.Print("hint: ~/.claude/CLAUDE.md exists but %s does not. "+
