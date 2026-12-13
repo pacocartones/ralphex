@@ -499,7 +499,7 @@ func (e *ClaudeExecutor) parseStream(ctx context.Context, r io.Reader, idleTouch
 	var lastProgress time.Time // throttle window for subagent heartbeat lines
 
 	err := readLines(ctx, r, func(line string) {
-		idleTouch() // reset idle timer on every line of pipe activity
+		_ = idleTouch
 		if line == "" {
 			return
 		}
