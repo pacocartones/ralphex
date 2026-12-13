@@ -51,14 +51,20 @@ jobs:
           for cfg in "4 100 200" "4 100 400"; do set -- $cfg
             docker run --rm --cpus=$1 -v $PWD:/w -w /w golang:1.26 bash probe/load.sh "cpus$1-copies$2-hogs$3" $2 $3 || true
           done
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
       - name: 4-cpu container, parallel go test -race of the whole module
         run: |
           cat > probe/suite.sh <<'S'
           git config --global --add safe.directory /w
           go test -race -count=1 -run '^$' ./... > /dev/null 2>&1
-          for r in 1 2 3; do pids=(); for c in $(seq 12); do timeout 200 go test -race -count=1 -v ./... > /tmp/s-$r-$c.log 2>&1 & pids+=($!); done; wait "${pids[@]}"; done
+          for r in 1 2 3 4; do pids=(); for c in $(seq 4); do timeout 200 go test -race -count=1 -v ./... > /tmp/s-$r-$c.log 2>&1 & pids+=($!); done; wait "${pids[@]}"; done
           N=TestClaudeExecutor_Run_IdleTimeoutNotFiredOnContinuousOutput
           echo "SUITE pass=$(cat /tmp/s-*.log | grep -c "^--- PASS: $N") fail=$(cat /tmp/s-*.log | grep -c "^--- FAIL: $N")"
           echo "SUITE other failures:"; cat /tmp/s-*.log | grep -- '^--- FAIL' | sort | sed 's/ (.*//' | uniq -c
           S
-          docker run --rm --cpus=4 -v $PWD:/w -w /w golang:1.26 timeout 800 bash probe/suite.sh || true
+          docker run --rm --cpus=4 --memory=12g -v $PWD:/w -w /w golang:1.26 timeout 800 bash probe/suite.sh || true
