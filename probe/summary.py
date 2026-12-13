@@ -1,15 +1,9 @@
-import re, sys
-label, path = sys.argv[1:3]
-rows = []
-for l in open(path):
-    m = re.search(r'out="(x*)" idle=(\w+) err=(.*?) (?:last-gap-ms=(-?\d+) max-gap-ms=(-?\d+)|no-line)', l)
-    rows.append((len(m[1]), m[2] == 'true', m[3], m[4] and int(m[4]), m[5] and int(m[5])))
-bad = [r for r in rows if r[0] != 5]
-good = [r for r in rows if r[0] == 5]
-print(f'PROBE-SUMMARY {label}: runs={len(rows)} short={len(bad)} full={len(good)}')
-print('  short: idle=true', sum(r[1] for r in bad), 'err non-nil', sum(r[2] != '<nil>' for r in bad),
-      'by length', {n: sum(r[0] == n for r in bad) for n in range(5)})
-g = sorted(r[3] for r in bad if r[3] is not None)
-print('  short: ms from the last handled line to the next write: min', g[:5], 'max', g[-3:], 'under 200:', sum(x < 200 for x in g))
-g = sorted(r[4] for r in good)
-print('  full: largest such gap: max', g[-5:], 'at or over 200:', sum(x >= 200 for x in g), '; full but idle=true', sum(r[1] for r in good))
+import collections, re, sys
+label, path, lines = sys.argv[1], sys.argv[2], int(sys.argv[3])
+rows = [re.search(r'len=(\d+) idle=(\w+) err=(.*?) kind=(\S+) silence-us=(-?\d+)', l).groups() for l in open(path)]
+short = [r for r in rows if int(r[0]) != lines]
+idle = [r for r in rows if r[1] == 'true']
+print(f'PROBE-SUMMARY {label}: runs={len(rows)} short={len(short)} short-and-idle={sum(r[1] == "true" for r in short)} short-with-error={sum(r[2] != "<nil>" for r in short)} full-but-idle={len(idle) - sum(r[1] == "true" for r in short)}')
+print('  idle runs by kind:', dict(collections.Counter(r[3] for r in idle)))
+s = sorted(int(r[4]) for r in idle)
+if s: print(f'  ms since the last reset when the timer expired (upper bound): min={s[0]/1000:.1f} median={s[len(s)//2]/1000:.1f} max={s[-1]/1000:.1f}; EARLY (<200ms, a lost reset): {sum(x < 200000 for x in s)} of {len(s)}')

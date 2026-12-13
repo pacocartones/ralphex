@@ -1,0 +1,57 @@
+package executor
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/umputun/ralphex/pkg/executor/mocks"
+)
+
+// TestProbeIdle repeats the old test's scenario with the idle timer instrumented. It asserts nothing.
+func TestProbeIdle(t *testing.T) {
+	n, _ := strconv.Atoi(os.Getenv("PROBE_N"))
+	lines, _ := strconv.Atoi(os.Getenv("PROBE_LINES"))
+	for i := range n {
+		pr, pw := io.Pipe()
+		done := make(chan struct{})
+		mock := &mocks.CommandRunnerMock{
+			RunFunc: func(_ context.Context, _ string, _ ...string) (io.Reader, func() error, error) {
+				go func() {
+					defer close(done)
+					defer pw.Close()
+					for range lines {
+						fmt.Fprintln(pw, `{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}`)
+						time.Sleep(30 * time.Millisecond)
+					}
+				}()
+				return pr, func() error { return nil }, nil
+			},
+		}
+		probeTouches = nil
+		probeFired.Store(nil)
+		e := &ClaudeExecutor{cmdRunner: mock, IdleTimeout: 200 * time.Millisecond}
+		res := e.Run(context.Background(), "p")
+		fired := probeFired.Load()
+		// silence: from just before the last reset that took effect to the moment the expiry was seen
+		kind, silence := "none", time.Duration(0)
+		last := probeArmed
+		for _, p := range probeTouches {
+			if !p.active {
+				kind, silence = "expired-before-next-line-handled", p.after.Sub(last)
+				break
+			}
+			last = p.before
+		}
+		if kind == "none" && res.IdleTimedOut && fired != nil {
+			kind, silence = "expired-after-last-handled-line", fired.Sub(last)
+		}
+		fmt.Printf("PROBE i=%d len=%d idle=%v err=%v kind=%s silence-us=%d\n", i, len(res.Output), res.IdleTimedOut, res.Error, kind, silence.Microseconds())
+		pr.Close()
+		<-done
+	}
+}

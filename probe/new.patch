@@ -1,5 +1,5 @@
 diff --git a/pkg/executor/executor_test.go b/pkg/executor/executor_test.go
-index 9f8c898..fc5d9f8 100644
+index 9f8c898..e6fdf43 100644
 --- a/pkg/executor/executor_test.go
 +++ b/pkg/executor/executor_test.go
 @@ -11,6 +11,7 @@ import (
@@ -10,7 +10,7 @@ index 9f8c898..fc5d9f8 100644
  	"time"
  
  	"github.com/stretchr/testify/assert"
-@@ -1828,27 +1829,34 @@ func TestClaudeExecutor_Run_IdleTimeoutFires(t *testing.T) {
+@@ -1828,27 +1829,39 @@ func TestClaudeExecutor_Run_IdleTimeoutFires(t *testing.T) {
  }
  
  func TestClaudeExecutor_Run_IdleTimeoutNotFiredOnContinuousOutput(t *testing.T) {
@@ -35,18 +35,23 @@ index 9f8c898..fc5d9f8 100644
 +	// cannot run the timeout out between two lines.
 +	synctest.Test(t, func(t *testing.T) {
 +		pr, pw := io.Pipe()
-+		defer pr.Close() // unblocks the writer if the run ends early
++		writerDone := make(chan struct{})
 +
 +		mock := &mocks.CommandRunnerMock{
 +			RunFunc: func(_ context.Context, _ string, _ ...string) (io.Reader, func() error, error) {
 +				go func() {
++					defer close(writerDone)
 +					defer pw.Close()
 +					for range 5 {
 +						fmt.Fprintln(pw, `{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}`)
 +						time.Sleep(150 * time.Millisecond)
 +					}
 +				}()
-+				return pr, func() error { return nil }, nil
++				return pr, func() error {
++					pr.Close() // unblocks the writer if the run ended early
++					<-writerDone
++					return nil
++				}, nil
 +			},
 +		}
  
