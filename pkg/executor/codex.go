@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -641,16 +640,13 @@ func (e *CodexExecutor) findRolloutFile(ctx context.Context, sessionID string) s
 	if codexHome == "" {
 		return ""
 	}
-	// glob only below the home: codex opens the home path literally, so pattern
-	// characters in $CODEX_HOME or $HOME must not be read as glob syntax.
-	homeFS := os.DirFS(codexHome)
-	pattern := "sessions/*/*/*/rollout-*-" + sessionID + ".jsonl"
+	pattern := filepath.Join(codexHome, "sessions", "*", "*", "*", "rollout-*-"+sessionID+".jsonl")
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		matches, _ := fs.Glob(homeFS, pattern)
+		matches, _ := filepath.Glob(pattern)
 		if len(matches) > 0 {
-			return filepath.Join(codexHome, filepath.FromSlash(matches[0]))
+			return matches[0]
 		}
 		if time.Now().After(deadline) {
 			return ""
