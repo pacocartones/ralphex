@@ -637,7 +637,7 @@ func (e *CodexExecutor) startRolloutTail(parent context.Context, sessionIDCh <-c
 // and may take a brief moment to create it after printing the session-id
 // banner, so we poll up to ~5s. returns "" when the file cannot be located.
 func (e *CodexExecutor) findRolloutFile(ctx context.Context, sessionID string) string {
-	codexHome := CodexHomeDir()
+	codexHome := e.codexHomeDir()
 	if codexHome == "" {
 		return ""
 	}
@@ -663,12 +663,11 @@ func (e *CodexExecutor) findRolloutFile(ctx context.Context, sessionID string) s
 	}
 }
 
-// CodexHomeDir returns the directory codex keeps its state in: $CODEX_HOME
+// codexHomeDir returns the directory codex keeps its state in: $CODEX_HOME
 // when set and non-empty, ~/.codex otherwise. this mirrors find_codex_home in
-// codex (codex-rs/utils/home-dir), so the rollout lookup and the AGENTS.md setup
-// hint use the home codex actually uses. returns "" when the home directory
-// cannot be resolved.
-func CodexHomeDir() string {
+// codex (codex-rs/utils/home-dir), so the rollout lookup follows the sessions
+// codex actually writes. returns "" when the home directory cannot be resolved.
+func (e *CodexExecutor) codexHomeDir() string {
 	if dir := os.Getenv("CODEX_HOME"); dir != "" {
 		return dir
 	}
