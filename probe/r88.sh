@@ -72,7 +72,7 @@ for k in question draft; do
   echo "ASK | yes piped, $k | exit $rc (124 is the 5 s timeout) | asked again: $(grep -c 'try again' "$R.log")"
 done
 new; export STUB_KIND=question; mkfifo "$R.in"
-set -m; "$bin" --plan thing --no-color < "$R.in" > "$R.log" 2>&1 & pid=$! set +m
+set -m; "$bin" --plan thing --no-color < "$R.in" > "$R.log" 2>&1 & pid=$!; set +m
 exec 9> "$R.in"; sleep 2; echo abc >&9; sleep 2
 alive=$(kill -0 $pid 2>/dev/null && echo yes || echo no); kill -INT $pid 2>/dev/null
 for k in 1 2 3 4 5 6 7 8; do kill -0 $pid 2>/dev/null || break; sleep 1; done
