@@ -1,0 +1,40 @@
+# Fork-only proof, never sent upstream. scripts/fork_proof.py --kit go fills the @...@ and pushes this file alone to a new
+# branch of our fork, beside proof_kit.py (its docstring says what each part checks).
+name: pc-proof
+on:
+  push:
+    branches: ["pc/pruebas1-rx-IG1-proof2"]
+permissions:
+  contents: read
+env:
+  KIT: go
+  BASE: "7a3fc84d3eed15f9ddb1a864f203feefe8c98045"
+  RED: "ffa7e27cfdc8b73b060fe3e13fd0fca076705616"
+  GREEN: "fbb47a48b23b39ee0268a20e881bd9304ef19b43"
+  REVERT: "ddf65e02101274a5863dc2b196011b6f29b18428"
+  MUTATION: ""
+  SETUP: "go mod download"
+  RUNNER: "go test -v -count=1"
+  TEST: "./pkg/git -run 'TestService_MovePlanToCompleted/(moves_a_plan_git_does_not_track|commits_the_move_of_a_tracked_plan)'"
+  REASON: "pathspec|outside repository"
+  REPEAT: "10"
+  SUITE: "go test -race -timeout=100s -covermode=atomic -coverprofile=/tmp/profile.cov ./... && go vet -tags=e2e ./e2e/... && curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b /tmp v2.13.0 && /tmp/golangci-lint run"
+  CASES: "cases.sh"
+jobs:
+  proof:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["alone", "suite-red", "suite-green", "cases"]
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: kit, persist-credentials: false}
+      - uses: actions/checkout@v7
+        with: {path: src, ref: "fbb47a48b23b39ee0268a20e881bd9304ef19b43", fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26", go-version-file: src/go.mod, cache-dependency-path: src/go.sum}
+      - run: /usr/bin/python3 -X utf8 "$GITHUB_WORKSPACE/kit/proof_kit.py" "${{ matrix.part }}"
+        working-directory: src
