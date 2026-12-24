@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+# stub agent: answers in stream-json, by the prompt and a call counter
+import json, os, re, sys, glob
+prompt = sys.stdin.read() + " ".join(sys.argv[1:])
+state = os.environ["STUB_STATE"]
+n = int(open(state).read()) if os.path.exists(state) else 0
+open(state, "w").write(str(n + 1))
+kind = os.environ["STUB_KIND"]
+def say(t):
+    print(json.dumps({"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}))
+    print(json.dumps({"type": "result", "result": ""}))
+if kind == "question":
+    say('<<<RALPHEX:QUESTION>>>\n{"question": "Which?", "options": ["A", "B"]}\n<<<RALPHEX:END>>>\n' if n == 0 else "<<<RALPHEX:PLAN_READY>>>\n")
+elif kind == "draft":
+    say('<<<RALPHEX:PLAN_DRAFT>>>\n# Plan\n<<<RALPHEX:END>>>\n' if n == 0 else "<<<RALPHEX:PLAN_READY>>>\n")
+else:
+    for p in [os.environ["STUB_PLAN"]] + glob.glob("docs/plans/*.md"):
+        if os.path.exists(p):
+            s = open(p).read()
+            open(p, "w").write(s.replace("[ ]", "[x]"))
+    say("<<<RALPHEX:ALL_TASKS_DONE>>>\n")

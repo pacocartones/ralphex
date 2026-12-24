@@ -1,72 +1,24 @@
 name: build
-
 on:
   push:
-    branches:
-    tags:
-  pull_request:
-
+    branches: [pc/rx-probe-134]
 permissions:
   contents: read
-
 jobs:
-  build:
+  probe:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [7a3fc84d3eed15f9ddb1a864f203feefe8c98045, 9ef8f8465da1bd2900a9cc8ef85ec0a30c37bc10, ddd67e543481499e5e8271ab9125424160bb207f]
     steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: set up go 1.26
-        uses: actions/setup-go@v7
-        with:
-          go-version: "1.26"
-        id: go
-
-      - name: build and test
-        run: |
-          go test -race -timeout=100s -covermode=atomic -coverprofile=$GITHUB_WORKSPACE/profile.cov_tmp ./...
-          grep -v -E "_mock.go|/mocks/" $GITHUB_WORKSPACE/profile.cov_tmp > $GITHUB_WORKSPACE/profile.cov
-
-      # the e2e suite runs only by manual dispatch; this keeps a dependency bump from breaking
-      # the e2e-tagged package unnoticed
-      - name: vet e2e package
-        run: go vet -tags=e2e ./e2e/...
-
-      - name: test docker wrapper script
-        run: python3 scripts/ralphex-dk.sh --test
-
-      - name: test container init script
-        run: sh scripts/internal/init-docker_test.sh
-
-      # the suites install their own mock CLIs; hg2git skips its live tests without an hg repo
-      - name: test wrapper scripts
-        shell: bash
-        run: git ls-files -z 'scripts/*_test.sh' ':!scripts/internal/*' | xargs -0 -n1 -t bash
-
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          # pinned: "latest" silently adopts new linters and turns a green master red
-          # without a commit touching the repo
-          version: v2.13.0
-
-      # pinned for the same reason as golangci-lint; vendor/ is third-party code and
-      # ralphex-dk.sh is a python script with a .sh name
-      - name: shellcheck
-        run: |
-          curl -fsSL -o /tmp/shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
-          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck.tar.xz" | sha256sum -c -
-          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
-          git ls-files -z '*.sh' '*.bash' ':!vendor/' ':!scripts/ralphex-dk.sh' | xargs -0 /tmp/shellcheck-v0.12.0/shellcheck
-
-      - name: install goveralls
-        run: go install github.com/mattn/goveralls@latest
-
-      - name: submit coverage
-        continue-on-error: true
-        run: $(go env GOPATH)/bin/goveralls -service="github" -coverprofile=$GITHUB_WORKSPACE/profile.cov
-        env:
-          COVERALLS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v7
+        with: {path: probe-src, persist-credentials: false}
+      - uses: actions/checkout@v7
+        with: {ref: "${{ matrix.ref }}", path: src, persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26", cache-dependency-path: src/go.sum}
+      - run: cd src && go build -o "$RUNNER_TEMP/ralphex" ./cmd/ralphex
+      - run: pip install -q mercurial || true
+      - run: bash probe-src/probe/run.sh "$RUNNER_TEMP/ralphex" "$PWD/src"
