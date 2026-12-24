@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [7a3fc84d3eed15f9ddb1a864f203feefe8c98045, 9ef8f8465da1bd2900a9cc8ef85ec0a30c37bc10, ddd67e543481499e5e8271ab9125424160bb207f]
+        ref: [7a3fc84d3eed15f9ddb1a864f203feefe8c98045, 9ef8f8465da1bd2900a9cc8ef85ec0a30c37bc10, fbb47a48b23b39ee0268a20e881bd9304ef19b43]
     steps:
       - uses: actions/checkout@v7
         with: {path: probe-src, persist-credentials: false}
@@ -20,5 +20,5 @@ jobs:
       - uses: actions/setup-go@v7
         with: {go-version: "1.26", cache-dependency-path: src/go.sum}
       - run: cd src && go build -o "$RUNNER_TEMP/ralphex" ./cmd/ralphex
-      - run: pip install -q mercurial || true
+      - run: sudo apt-get install -y -q mercurial > /dev/null
       - run: bash probe-src/probe/run.sh "$RUNNER_TEMP/ralphex" "$PWD/src"

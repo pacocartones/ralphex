@@ -2,7 +2,7 @@
 export LC_ALL=C
 bin=$1; src=$2; here=$(cd "$(dirname "$0")" && pwd); chmod +x "$here/claude"
 export HOME=$(mktemp -d); mkdir -p "$HOME/.config/ralphex"
-printf 'claude_command = %s\niteration_delay_ms = 0\n' "$here/claude" > "$HOME/.config/ralphex/config"
+printf 'claude_command = %s\niteration_delay_ms = 0\nexternal_review_tool = none\ncodex_enabled = false\n' "$here/claude" > "$HOME/.config/ralphex/config"
 git config --global user.name t; git config --global user.email t@example.com; git config --global init.defaultBranch master
 new() { R=$(mktemp -d); cd "$R"; git init -q; echo x > README.md; git add .; git commit -qm init; export STUB_STATE=$(mktemp -u); }
 plan='# P\n\n### Task 1: a\n- [ ] do it\n'
@@ -11,7 +11,7 @@ clean() { sed 's/\x1b\[[0-9;]*m//g' "$R.log"; }
 ask() { # name kind input
   new; export STUB_KIND=$2 STUB_PLAN=none
   printf "$3" | timeout 40 "$bin" --plan "thing" --no-color > "$R.log" 2>&1; rc=$?
-  echo "ASK | $1 | exit $rc | $(clean | grep -E 'ANSWER:|FEEDBACK:|DRAFT REVIEW:|^error|try again|returning to menu' | sed -E 's/^\[[^]]*\] //' | tr '\n' ';' | cut -c1-260)"
+  echo "ASK | $1 | exit $rc | $(clean | grep -E 'ANSWER:|FEEDBACK:|DRAFT REVIEW:|error: |try again|returning to menu' | sed -E 's/^\[[^]]*\] //' | tr '\n' ';' | cut -c1-260)"
 }
 which fzf && echo "fzf present"
 ask "valid number" question '1\n'
@@ -37,13 +37,15 @@ run() { # name, then extra flags; plan path in P
   name=$1; shift; export STUB_KIND=tasks STUB_PLAN=$P
   h=$(git rev-list --all --count 2>/dev/null)
   timeout 40 "$bin" --tasks-only --no-color "$@" "$P" < /dev/null > "$R.log" 2>&1; rc=$?
-  echo "ARCHIVE | $name | exit $rc | commits $h->$(git rev-list --all --count 2>/dev/null) | in completed: $([ -e "$(dirname "$P")/completed/$(basename "$P")" ] && echo yes || echo no) | tree: $(git status --porcelain 2>/dev/null | tr '\n' ',') | $(clean | grep -E 'WARN|^error|did not complete|moved plan|warning' | sed -E "s#$R#R#g; s/^\[[^]]*\] //" | tr '\n' ';' | cut -c1-420)"
+  echo "ARCHIVE | $name | exit $rc | commits $h->$(git rev-list --all --count 2>/dev/null) | in completed: $([ -e "$(dirname "$P")/completed/$(basename "$P")" ] && echo yes || echo no) | tree: $(git status --porcelain 2>/dev/null | tr '\n' ',') | $(clean | grep -E 'WARN|^error|did not complete|moved plan|warning' | sed -E "s#$R#R#g; s/^\[[^]]*\] //" | tr '\n' ';' | cut -c1-900)"
 }
 mk() { mkdir -p "$(dirname "$P")"; printf "$plan" > "$P"; }
 new; P=docs/plans/f.md; mk; run "untracked plan"
 new; P=docs/plans/f.md; mk; git add .; git commit -qm p; run "tracked plan"
-new; P=docs/plans/f.md; mk; echo 'docs/plans/' > .gitignore; git add .gitignore; git commit -qm i; run "ignored plans directory"
+new; P=docs/plans/f.md; mk; echo 'docs/plans/' > .gitignore; git add .gitignore; git commit -qm i; run "ignored plans directory"; clean | tail -14 | sed "s#$R#/repo#g; s/^/RAW /"
 new; P=docs/plans/f.md; mk; echo 'completed/' > .gitignore; git add .gitignore; git commit -qm i; run "ignored completed directory, untracked plan"
+new; git checkout -qb feat; P=docs/plans/f.md; mk; echo 'completed/' > .gitignore; git add .gitignore; git commit -qm i; run "ignored completed directory, untracked plan, feature branch"
+new; git checkout -qb feat; P=docs/plans/f.md; mk; run "untracked plan, feature branch"
 new; P=docs/plans/f.md; mk; echo 'docs/plans/' > .gitignore; git add -f .; git commit -qm i; run "tracked plan in ignored directory"
 new; P=docs/plans/f.md; mk; echo 'docs/plans/' > .git/info/exclude; run "ignored through info/exclude"
 new; git checkout -qb feat; P=$(mktemp -d)/f.md; mk; run "plan outside the repository, feature branch"
