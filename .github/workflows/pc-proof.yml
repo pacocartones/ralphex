@@ -1,0 +1,40 @@
+# Fork-only proof, never sent upstream. scripts/fork_proof.py --kit go fills the @...@ and pushes this file alone to a new
+# branch of our fork, beside proof_kit.py (its docstring says what each part checks).
+name: pc-proof
+on:
+  push:
+    branches: ["pc/caza195-WB1-v3-proof"]
+permissions:
+  contents: read
+env:
+  KIT: go
+  BASE: "ede2cd0f1ca6568d0cf02961755235c480646f6b"
+  RED: "1cb5e213d72cc38754adfd01bd4f01658c19eda4"
+  GREEN: "91e2206c9a30e3bb08265880b7940334ee37f0ff"
+  REVERT: "cabec3a555eb7ed1cf6c74d5a36e8aa3dcfc3621"
+  MUTATION: ""
+  SETUP: "go mod download"
+  RUNNER: "go test -v -count=1"
+  TEST: "-run TestService_CreateWorktreeForPlan_committedPlan ./pkg/git"
+  REASON: "An error is expected but got nil"
+  REPEAT: "10"
+  SUITE: "go test -race -timeout=100s ./... && go vet -tags=e2e ./e2e/..."
+  CASES: ""
+jobs:
+  proof:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["alone", "suite-red", "suite-green"]
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: kit, persist-credentials: false}
+      - uses: actions/checkout@v7
+        with: {path: src, ref: "91e2206c9a30e3bb08265880b7940334ee37f0ff", fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "", go-version-file: src/go.mod, cache-dependency-path: src/go.sum}
+      - run: /usr/bin/python3 -X utf8 "$GITHUB_WORKSPACE/kit/proof_kit.py" "${{ matrix.part }}"
+        working-directory: src
