@@ -1,0 +1,40 @@
+# Fork-only proof, never sent upstream. scripts/fork_proof.py --kit go fills the @...@ and pushes this file alone to a new
+# branch of our fork, beside proof_kit.py (its docstring says what each part checks).
+name: pc-proof
+on:
+  push:
+    branches: ["pc/caza195-SP1-proof"]
+permissions:
+  contents: read
+env:
+  KIT: go
+  BASE: "ede2cd0f1ca6568d0cf02961755235c480646f6b"
+  RED: "084b14911d19d6a1a5d3c898323aaf5dcf7616bc"
+  GREEN: "cfc1a9e57afc75a34fd0d0aaa96b0fece88bb63b"
+  REVERT: "2ba093fdc6813a04675c912d2539cd850cbd92aa"
+  MUTATION: ""
+  SETUP: "go mod download"
+  RUNNER: "go test -v -count=1"
+  TEST: "-run TestExecutePlan_summaryNamesArchivedPlan ./cmd/ralphex"
+  REASON: "does not contain"
+  REPEAT: "10"
+  SUITE: "go test -race -timeout=100s ./... && go vet -tags=e2e ./e2e/..."
+  CASES: ""
+jobs:
+  proof:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["alone", "suite-red", "suite-green"]
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: kit, persist-credentials: false}
+      - uses: actions/checkout@v7
+        with: {path: src, ref: "cfc1a9e57afc75a34fd0d0aaa96b0fece88bb63b", fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "", go-version-file: src/go.mod, cache-dependency-path: src/go.sum}
+      - run: /usr/bin/python3 -X utf8 "$GITHUB_WORKSPACE/kit/proof_kit.py" "${{ matrix.part }}"
+        working-directory: src
