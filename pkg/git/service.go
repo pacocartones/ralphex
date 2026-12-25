@@ -358,8 +358,8 @@ func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride 
 		}
 	}
 	if !planHasChanges {
-		if err = s.checkArchivedPlan(planFile, branchName); err != nil {
-			return "", false, err
+		if archivedErr := s.checkArchivedPlan(planFile, branchName); archivedErr != nil {
+			return "", false, archivedErr
 		}
 	}
 

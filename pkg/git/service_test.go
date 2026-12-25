@@ -2205,6 +2205,9 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 		{name: "same text only in a neighbor that the name matches", file: "docs/plans/f[1].md", wantErr: refused,
 			setup: func(t *testing.T, dir string) {
 				finished(t, dir, "docs/plans/f1.md", newPlan)
+				runGit(t, dir, "checkout", "feature")
+				commit(t, dir, "docs/plans/completed/f[1].md", oldPlan)
+				runGit(t, dir, "checkout", "master")
 				commit(t, dir, "docs/plans/f[1].md", newPlan)
 			}},
 		{name: "same plan live on the branch", setup: func(t *testing.T, dir string) {
