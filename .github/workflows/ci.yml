@@ -1,72 +1,60 @@
 name: build
-
 on:
   push:
-    branches:
-    tags:
-  pull_request:
-
+    branches: ['pc/rx-WB1-probe*']
 permissions:
   contents: read
-
 jobs:
-  build:
-    runs-on: ubuntu-latest
-
+  cases:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        part: [0, 1, 2]
+        ref: [ede2cd0f1ca6568d0cf02961755235c480646f6b, 7669810b08decd8690c602bf5ee90366bded2da4]
+        include:
+          - {os: macos-latest, part: all, ref: ede2cd0f1ca6568d0cf02961755235c480646f6b}
+          - {os: macos-latest, part: all, ref: 7669810b08decd8690c602bf5ee90366bded2da4}
     steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: set up go 1.26
-        uses: actions/setup-go@v7
-        with:
-          go-version: "1.26"
-        id: go
-
-      - name: build and test
-        run: |
-          go test -race -timeout=100s -covermode=atomic -coverprofile=$GITHUB_WORKSPACE/profile.cov_tmp ./...
-          grep -v -E "_mock.go|/mocks/" $GITHUB_WORKSPACE/profile.cov_tmp > $GITHUB_WORKSPACE/profile.cov
-
-      # the e2e suite runs only by manual dispatch; this keeps a dependency bump from breaking
-      # the e2e-tagged package unnoticed
-      - name: vet e2e package
-        run: go vet -tags=e2e ./e2e/...
-
-      - name: test docker wrapper script
-        run: python3 scripts/ralphex-dk.sh --test
-
-      - name: test container init script
-        run: sh scripts/internal/init-docker_test.sh
-
-      # the suites install their own mock CLIs; hg2git skips its live tests without an hg repo
-      - name: test wrapper scripts
-        shell: bash
-        run: git ls-files -z 'scripts/*_test.sh' ':!scripts/internal/*' | xargs -0 -n1 -t bash
-
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          # pinned: "latest" silently adopts new linters and turns a green master red
-          # without a commit touching the repo
-          version: v2.13.0
-
-      # pinned for the same reason as golangci-lint; vendor/ is third-party code and
-      # ralphex-dk.sh is a python script with a .sh name
-      - name: shellcheck
-        run: |
-          curl -fsSL -o /tmp/shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
-          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck.tar.xz" | sha256sum -c -
-          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
-          git ls-files -z '*.sh' '*.bash' ':!vendor/' ':!scripts/ralphex-dk.sh' | xargs -0 /tmp/shellcheck-v0.12.0/shellcheck
-
-      - name: install goveralls
-        run: go install github.com/mattn/goveralls@latest
-
-      - name: submit coverage
-        continue-on-error: true
-        run: $(go env GOPATH)/bin/goveralls -service="github" -coverprofile=$GITHUB_WORKSPACE/profile.cov
-        env:
-          COVERALLS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: |
+          cp probe/cases.sh "$RUNNER_TEMP/cases.sh"; git checkout -q "${{ matrix.ref }}" -f
+          echo "HEAD $(git log -1 --format=%H)"
+          if [ "${{ matrix.part }}" = all ]; then
+            for p in 0 1 2; do bash "$RUNNER_TEMP/cases.sh" $p 3 > "$RUNNER_TEMP/out$p" 2>&1 & done; wait; cat "$RUNNER_TEMP"/out?
+          else bash "$RUNNER_TEMP/cases.sh" ${{ matrix.part }} 3; fi
+      - run: go test -v -run 'CreateWorktreeForPlan|CommitPlanFile' ./pkg/git
+        if: always() && matrix.ref == '7669810b08decd8690c602bf5ee90366bded2da4' && matrix.part != 1 && matrix.part != 2
+      - run: |
+          perl -pi -e 's/onDisk = s.resolveFilesystemCase\(filepath.Join\(onDisk, part\)\)/onDisk = filepath.Join(onDisk, part)/' pkg/git/service.go; git diff --stat
+          if go test ./pkg/git > "$RUNNER_TEMP/out" 2>&1; then echo "MUTANT macOS case: SURVIVED"; else echo "MUTANT macOS case: red"; grep -E -- '--- FAIL' "$RUNNER_TEMP/out"; fi
+        if: always() && matrix.ref == '7669810b08decd8690c602bf5ee90366bded2da4' && matrix.part == 'all'
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: gofmt -d pkg/git cmd; test -z "$(gofmt -l pkg/git cmd)"
+      - uses: golangci/golangci-lint-action@v9
+        if: always()
+        with: {version: v2.13.0}
+      - run: go test -count=10 -run 'CreateWorktreeForPlan' ./pkg/git
+        if: always()
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {part: [0, 1, 2]}}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: bash probe/mutants.sh ${{ matrix.part }} 3
