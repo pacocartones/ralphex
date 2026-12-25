@@ -13,10 +13,10 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         part: [0, 1, 2]
-        ref: [ede2cd0f1ca6568d0cf02961755235c480646f6b, 20d61a13ae93942bc15d5155220b4e85a3544c3b]
+        ref: [ede2cd0f1ca6568d0cf02961755235c480646f6b, 91e2206c9a30e3bb08265880b7940334ee37f0ff]
         include:
           - {os: macos-latest, part: all, ref: ede2cd0f1ca6568d0cf02961755235c480646f6b}
-          - {os: macos-latest, part: all, ref: 20d61a13ae93942bc15d5155220b4e85a3544c3b}
+          - {os: macos-latest, part: all, ref: 91e2206c9a30e3bb08265880b7940334ee37f0ff}
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false, fetch-depth: 0}
@@ -29,11 +29,11 @@ jobs:
             for p in 0 1 2; do bash "$RUNNER_TEMP/cases.sh" $p 3 > "$RUNNER_TEMP/out$p" 2>&1 & done; wait; cat "$RUNNER_TEMP"/out?
           else bash "$RUNNER_TEMP/cases.sh" ${{ matrix.part }} 3; fi
       - run: go test -v -run 'CreateWorktreeForPlan|CommitPlanFile' ./pkg/git
-        if: always() && matrix.ref == '20d61a13ae93942bc15d5155220b4e85a3544c3b' && matrix.part != 1 && matrix.part != 2
+        if: always() && matrix.ref == '91e2206c9a30e3bb08265880b7940334ee37f0ff' && matrix.part != 1 && matrix.part != 2
       - run: |
           perl -pi -e 's/onDisk = s.resolveFilesystemCase\(filepath.Join\(onDisk, part\)\)/onDisk = filepath.Join(onDisk, part)/' pkg/git/service.go; git diff --stat
           if go test ./pkg/git > "$RUNNER_TEMP/out" 2>&1; then echo "MUTANT macOS case: SURVIVED"; else echo "MUTANT macOS case: red"; grep -E -- '--- FAIL' "$RUNNER_TEMP/out"; fi
-        if: always() && matrix.ref == '20d61a13ae93942bc15d5155220b4e85a3544c3b' && matrix.part == 'all'
+        if: always() && matrix.ref == '91e2206c9a30e3bb08265880b7940334ee37f0ff' && matrix.part == 'all'
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15

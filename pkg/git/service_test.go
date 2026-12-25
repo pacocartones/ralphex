@@ -2214,6 +2214,11 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 			commit(t, dir, file, newPlan)
 			runGit(t, dir, "branch", "feature")
 		}},
+		{name: "same plan live on the branch, next to an older archived one", setup: func(t *testing.T, dir string) {
+			commit(t, dir, archived, oldPlan)
+			commit(t, dir, file, newPlan)
+			runGit(t, dir, "branch", "feature")
+		}},
 		{name: "same plan live under the other date form", file: "docs/plans/2026-05-12-f.md",
 			setup: func(t *testing.T, dir string) {
 				runGit(t, dir, "checkout", "-b", "feature")

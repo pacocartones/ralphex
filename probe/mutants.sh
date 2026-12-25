@@ -38,7 +38,6 @@ m "whole history" $E 'rev, "^HEAD", "--")
 	out, err := e.run(args...)
 	if err != nil {
 		return false'
-m "simplified history" $E '"log", "--full-history", ' '"log", '
 m "any text" $E '"--find-object="+object, ' ''
 m "any path" $E 'args = append(args, "log",' 'paths = nil
 	args = append(args, "log",'

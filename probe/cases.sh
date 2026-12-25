@@ -141,6 +141,8 @@ if part 57; then new; mk; c p; run; FULL=1 run; show "B40 committed, finished, a
 fi
 if part 58; then new; mk; run; P=Docs/Plans/f.md; if [ -e $P ]; then run; show "M6 untracked, finished, directory in another case, again"; fi
 fi
+if part 59; then new; mkdir -p docs/plans/completed; printf '# Old\n\n### Task 7: old\n- [x] old\n' > docs/plans/completed/f.md; mk; c p; stop 1; run; show "B41 older plan archived on master, new one committed, stopped before a tick, again"
+fi
 hist() { for i in 1 2 3 4 5; do echo $i > README.md; mkdir -p docs/plans; echo $i > docs/plans/o.txt; c $i; done; git config uploadpack.allowFilter true; git config uploadpack.allowAnySHA1InWant true; O=$R; R=$(mktemp -d); git clone -q --filter=$1 "file://$O" "$R"; cd "$R"; }
 if part 43; then for f in tree:0 blob:none; do new; mk; c p; hist $f; run; mv "$O" "$O.gone"; run; show "B32 clone with --filter=$f, remote gone, finished, again"; done
 fi
