@@ -1,72 +1,59 @@
 name: build
-
 on:
   push:
-    branches:
-    tags:
-  pull_request:
-
+    branches: ['pc/c201-WL1-cases*']
 permissions:
   contents: read
-
 jobs:
-  build:
-    runs-on: ubuntu-latest
-
+  cases:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, macos-latest], ref: [c780cb7b0610c4de6b53d3bdb5f59395314322bc, d2f5c4cb882a47728932e6d00b4aca57430da684, ecfac6ecc157d9e2523a8a81762cb3bdb93fa74c]}}
     steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: set up go 1.26
-        uses: actions/setup-go@v7
-        with:
-          go-version: "1.26"
-        id: go
-
-      - name: build and test
-        run: |
-          go test -race -timeout=100s -covermode=atomic -coverprofile=$GITHUB_WORKSPACE/profile.cov_tmp ./...
-          grep -v -E "_mock.go|/mocks/" $GITHUB_WORKSPACE/profile.cov_tmp > $GITHUB_WORKSPACE/profile.cov
-
-      # the e2e suite runs only by manual dispatch; this keeps a dependency bump from breaking
-      # the e2e-tagged package unnoticed
-      - name: vet e2e package
-        run: go vet -tags=e2e ./e2e/...
-
-      - name: test docker wrapper script
-        run: python3 scripts/ralphex-dk.sh --test
-
-      - name: test container init script
-        run: sh scripts/internal/init-docker_test.sh
-
-      # the suites install their own mock CLIs; hg2git skips its live tests without an hg repo
-      - name: test wrapper scripts
-        shell: bash
-        run: git ls-files -z 'scripts/*_test.sh' ':!scripts/internal/*' | xargs -0 -n1 -t bash
-
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          # pinned: "latest" silently adopts new linters and turns a green master red
-          # without a commit touching the repo
-          version: v2.13.0
-
-      # pinned for the same reason as golangci-lint; vendor/ is third-party code and
-      # ralphex-dk.sh is a python script with a .sh name
-      - name: shellcheck
-        run: |
-          curl -fsSL -o /tmp/shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
-          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck.tar.xz" | sha256sum -c -
-          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
-          git ls-files -z '*.sh' '*.bash' ':!vendor/' ':!scripts/ralphex-dk.sh' | xargs -0 /tmp/shellcheck-v0.12.0/shellcheck
-
-      - name: install goveralls
-        run: go install github.com/mattn/goveralls@latest
-
-      - name: submit coverage
-        continue-on-error: true
-        run: $(go env GOPATH)/bin/goveralls -service="github" -coverprofile=$GITHUB_WORKSPACE/profile.cov
-        env:
-          COVERALLS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: |
+          cp probe/cases.sh "$RUNNER_TEMP/cases.sh"; git checkout -q -f "${{ matrix.ref }}"
+          echo "HEAD $(git log -1 --format=%H)"; bash "$RUNNER_TEMP/cases.sh"
+      - run: go test -v -run 'MovePlan|ArchivePlan|DisplayStats|summaryNames|CreateWorktreeForPlan' ./pkg/git ./cmd/ralphex
+  wb1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {part: [0, 1, 2]}}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: |
+          cp probe/wb1.sh "$RUNNER_TEMP/cases.sh"; git checkout -q -f ecfac6ecc157d9e2523a8a81762cb3bdb93fa74c
+          echo "HEAD $(git log -1 --format=%H)"; bash "$RUNNER_TEMP/cases.sh" ${{ matrix.part }} 3
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: gofmt -d pkg/git cmd; test -z "$(gofmt -l pkg/git cmd)"
+      - run: bash probe/mutants.sh
+        if: always()
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: {fail-fast: false, matrix: {leg: [red 16cbc9c4d7bd0c38a9de0ccc69803721ba207b49, green d2f5c4cb882a47728932e6d00b4aca57430da684, revert 2357782669a5abc727c42295c8495e3c74fedda0]}}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: |
+          set -- ${{ matrix.leg }}; git checkout -q -f "$2"
+          for t in "pkg/git TestService_MovePlanToCompleted" "cmd/ralphex TestArchivePlanWorktree"; do
+            ok=0; bad=0; go test -c -o t.bin ./${t% *}
+            for i in 1 2 3 4 5 6 7 8 9 10; do if (cd ${t% *}; "$GITHUB_WORKSPACE/t.bin" -test.run "${t#* }") > "$RUNNER_TEMP/out" 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); fi; done
+            echo "REPEAT $1 ${t#* } $(git rev-parse HEAD): $ok pass, $bad fail"; grep -E -- '--- FAIL|^PASS' "$RUNNER_TEMP/out"
+          done
