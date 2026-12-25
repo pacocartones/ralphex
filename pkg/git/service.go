@@ -588,8 +588,6 @@ func (s *Service) RemoveWorktree(path string) error {
 // The commit is restricted to the plan paths, so unrelated staged changes in the
 // repository are left staged rather than swept into it.
 // Creates the completed/ directory if it doesn't exist.
-// archived is the path in completed/, with the name the plan has after a rename during the run. It is empty when
-// the move failed.
 // Uses git mv if the file is tracked, falls back to os.Rename for untracked files.
 // A plan git has no change for is moved without a commit, and movedOnly is true: it is outside the
 // repository, or git tracks neither copy because it ignores completed/ as well as the plan.
@@ -602,16 +600,16 @@ func (s *Service) RemoveWorktree(path string) error {
 // used as the source so the move can complete with its current name. If an alternate-date
 // copy already exists at the destination (e.g. from a prior same-day run with the same slug),
 // the move is skipped so neither file is clobbered.
-func (s *Service) MovePlanToCompleted(planFile string) (archived string, movedOnly bool, err error) {
+func (s *Service) MovePlanToCompleted(planFile string) (movedOnly bool, err error) {
 	// create completed directory
 	completedDir := filepath.Join(filepath.Dir(planFile), "completed")
 	if err = os.MkdirAll(completedDir, 0o750); err != nil {
-		return "", false, fmt.Errorf("create completed dir: %w", err)
+		return false, fmt.Errorf("create completed dir: %w", err)
 	}
 
 	sourceFile, destPath, done := s.resolvePlanMoveTargets(planFile, completedDir)
 	if done {
-		return destPath, false, nil
+		return false, nil
 	}
 
 	// use git mv
@@ -628,18 +626,18 @@ func (s *Service) MovePlanToCompleted(planFile string) (archived string, movedOn
 		// uncommitted archive copy has no other copy anywhere. lstat so a symlink is the collision
 		// rather than whatever it points at.
 		if _, statErr := os.Lstat(destPath); statErr == nil {
-			return "", false, fmt.Errorf("move plan: %s already exists, refusing to overwrite it with %s "+
+			return false, fmt.Errorf("move plan: %s already exists, refusing to overwrite it with %s "+
 				"- resolve by hand and re-run", destPath, sourceFile)
 		}
 		// fallback for anything git mv refuses, an untracked source most commonly
 		if renameErr := os.Rename(sourceFile, destPath); renameErr != nil {
-			return "", false, fmt.Errorf("move plan: %w", renameErr)
+			return false, fmt.Errorf("move plan: %w", renameErr)
 		}
 		// planFile is checked too: git may track the plan under the name it had before a rename during the
 		// run. when the check fails, the commit runs and reports the error.
 		if changed, statusErr := s.repo.hasChangesIn(planFile, sourceFile, destPath); statusErr == nil && !changed {
 			s.log.Printf("moved plan to %s without a commit\n", destPath)
-			return destPath, true, nil
+			return true, nil
 		}
 		// stage the new location - log if fails but continue
 		if addErr := s.repo.add(destPath); addErr != nil {
@@ -662,11 +660,11 @@ func (s *Service) MovePlanToCompleted(planFile string) (archived string, movedOn
 	// into a commit named for the plan move.
 	commitMsg := "move completed plan: " + filepath.Base(sourceFile)
 	if err = s.repo.commitFiles(s.appendTrailer(commitMsg), commitPaths...); err != nil {
-		return "", false, fmt.Errorf("commit plan move: %w", err)
+		return false, fmt.Errorf("commit plan move: %w", err)
 	}
 
 	s.log.Printf("moved plan to %s\n", destPath)
-	return destPath, false, nil
+	return false, nil
 }
 
 // resolvePlanMoveTargets determines the source and destination for MovePlanToCompleted,
@@ -715,7 +713,7 @@ func (s *Service) resolvePlanMoveTargets(planFile, completedDir string) (sourceF
 	altDestPath := filepath.Join(completedDir, altBase)
 	if _, altErr := os.Stat(altDestPath); altErr == nil {
 		s.log.Printf("plan already in completed/ (renamed: %s)\n", altBase)
-		return sourceFile, altDestPath, true
+		return sourceFile, destPath, true
 	}
 
 	return sourceFile, destPath, false

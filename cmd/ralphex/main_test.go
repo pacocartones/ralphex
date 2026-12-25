@@ -2070,9 +2070,9 @@ func TestArchivePlan(t *testing.T) {
 	t.Run("rejected_commit_warns_into_progress_file", func(t *testing.T) {
 		req, log := setup(t, "#!/bin/sh\necho 'Invalid commit message format.' >&2\nexit 1\n")
 
-		archived, err := archivePlan(req, log)
+		moved, err := archivePlan(req, log)
 		require.Error(t, err)
-		assert.Empty(t, archived)
+		assert.False(t, moved)
 
 		progressFile, readErr := os.ReadFile(log.Path())
 		require.NoError(t, readErr)
@@ -2086,9 +2086,9 @@ func TestArchivePlan(t *testing.T) {
 		defer session.Close()
 		bl := web.NewBroadcastLogger(log, session, &status.PhaseHolder{})
 
-		archived, err := archivePlan(req, bl)
+		moved, err := archivePlan(req, bl)
 		require.Error(t, err)
-		assert.Empty(t, archived)
+		assert.False(t, moved)
 
 		progressFile, readErr := os.ReadFile(log.Path())
 		require.NoError(t, readErr)
@@ -2107,9 +2107,9 @@ func TestArchivePlan(t *testing.T) {
 	t.Run("successful_move_writes_no_warning", func(t *testing.T) {
 		req, log := setup(t, "")
 
-		archived, err := archivePlan(req, log)
+		moved, err := archivePlan(req, log)
 		require.NoError(t, err)
-		assert.NotEmpty(t, archived)
+		assert.True(t, moved)
 		assert.FileExists(t, filepath.Join(filepath.Dir(req.PlanFile), "completed", "feature.md"))
 
 		progressFile, readErr := os.ReadFile(log.Path())
@@ -2121,9 +2121,9 @@ func TestArchivePlan(t *testing.T) {
 		req, log := setup(t, "")
 		req.Config = &config.Config{MovePlanOnCompletion: false}
 
-		archived, err := archivePlan(req, log)
+		moved, err := archivePlan(req, log)
 		require.NoError(t, err)
-		assert.Empty(t, archived)
+		assert.False(t, moved)
 		assert.FileExists(t, req.PlanFile)
 	})
 }
@@ -3106,7 +3106,7 @@ func TestDisplayStats(t *testing.T) {
 
 		req := executePlanRequest{PlanFile: "docs/plans/feature.md", Colors: colors}
 		stats := git.DiffStats{Files: 5, Additions: 200, Deletions: 50}
-		displayStats(req, baseLog, baseLog, stats, "2m15s", "feature-branch", "", nil)
+		displayStats(req, baseLog, baseLog, stats, "2m15s", "feature-branch", false, nil)
 	})
 
 	t.Run("without_diff_stats", func(t *testing.T) {
@@ -3121,7 +3121,7 @@ func TestDisplayStats(t *testing.T) {
 		defer func() { _ = baseLog.Close() }()
 
 		req := executePlanRequest{Colors: colors}
-		displayStats(req, baseLog, baseLog, git.DiffStats{}, "30s", "main", "", nil)
+		displayStats(req, baseLog, baseLog, git.DiffStats{}, "30s", "main", false, nil)
 	})
 
 	t.Run("diff_stats_reach_broadcast_session", func(t *testing.T) {
@@ -3140,7 +3140,7 @@ func TestDisplayStats(t *testing.T) {
 		bl := web.NewBroadcastLogger(baseLog, session, holder)
 
 		req := executePlanRequest{Colors: colors}
-		displayStats(req, baseLog, bl, git.DiffStats{Files: 2, Additions: 3, Deletions: 1}, "1s", "main", "", nil)
+		displayStats(req, baseLog, bl, git.DiffStats{Files: 2, Additions: 3, Deletions: 1}, "1s", "main", false, nil)
 
 		require.Equal(t, &web.DiffStats{Files: 2, Additions: 3, Deletions: 1}, session.GetDiffStats())
 
@@ -3169,9 +3169,8 @@ func TestDisplayStats(t *testing.T) {
 			Colors:     colors,
 			WtPreserve: &atomic.Bool{},
 		}
-		archived := filepath.Join(wtRoot, "docs", "plans", "completed", "feature.md")
 		output := captureStdout(t, func() {
-			displayStats(req, baseLog, baseLog, git.DiffStats{Files: 1, Additions: 10, Deletions: 5}, "10s", "feature-wt", archived, nil)
+			displayStats(req, baseLog, baseLog, git.DiffStats{Files: 1, Additions: 10, Deletions: 5}, "10s", "feature-wt", true, nil)
 		})
 		assert.Contains(t, output,
 			"  plan: "+filepath.Join("docs", "plans", "completed", "feature.md")+" (committed on branch feature-wt)\n")
@@ -3189,9 +3188,8 @@ func TestDisplayStats(t *testing.T) {
 		defer func() { _ = baseLog.Close() }()
 
 		req := executePlanRequest{PlanFile: filepath.Join("docs", "plans", "feature.md"), Colors: colors}
-		archived := filepath.Join("docs", "plans", "completed", "feature.md")
 		output := captureStdout(t, func() {
-			displayStats(req, baseLog, baseLog, git.DiffStats{}, "10s", "feature", archived, nil)
+			displayStats(req, baseLog, baseLog, git.DiffStats{}, "10s", "feature", true, nil)
 		})
 		assert.Contains(t, output, "  plan: "+filepath.Join("docs", "plans", "completed", "feature.md")+"\n")
 		assert.NotContains(t, output, "committed on branch")
@@ -3199,17 +3197,17 @@ func TestDisplayStats(t *testing.T) {
 
 	// plan-path display must reflect the actual location of the plan file:
 	// completed/ path only when the move succeeded, original path when the move was
-	// skipped or failed. The caller (executePlan) passes archivedPlan only after
-	// a successful MovePlanToCompleted call, so this test drives it directly.
+	// skipped or failed. The caller (executePlan) passes planMoved=true only after
+	// a successful MovePlanToCompleted call, so this test drives the flag directly.
 	// a failed archive must also say so in the summary - #439: the warning scrolls past and the run reports success.
-	t.Run("plan_path_reflects_archived_plan", func(t *testing.T) {
+	t.Run("plan_path_reflects_plan_moved_flag", func(t *testing.T) {
 		tests := []struct {
-			name         string
-			req          executePlanRequest
-			archivedPlan string
-			planMoveErr  error
-			wantPath     string
-			wantNote     bool
+			name        string
+			req         executePlanRequest
+			planMoved   bool
+			planMoveErr error
+			wantPath    string
+			wantNote    bool
 		}{
 			{
 				name: "moved_shows_completed_path",
@@ -3218,8 +3216,8 @@ func TestDisplayStats(t *testing.T) {
 					Mode:     processor.ModeFull,
 					Config:   &config.Config{MovePlanOnCompletion: true},
 				},
-				archivedPlan: filepath.Join("docs", "plans", "completed", "feature.md"),
-				wantPath:     filepath.Join("docs", "plans", "completed", "feature.md"),
+				planMoved: true,
+				wantPath:  filepath.Join("docs", "plans", "completed", "feature.md"),
 			},
 			{
 				name: "not_moved_shows_original_path",
@@ -3228,7 +3226,8 @@ func TestDisplayStats(t *testing.T) {
 					Mode:     processor.ModeFull,
 					Config:   &config.Config{MovePlanOnCompletion: false},
 				},
-				wantPath: "docs/plans/feature.md",
+				planMoved: false,
+				wantPath:  "docs/plans/feature.md",
 			},
 			{
 				name: "move_failed_shows_original_path_and_note",
@@ -3237,6 +3236,7 @@ func TestDisplayStats(t *testing.T) {
 					Mode:     processor.ModeFull,
 					Config:   &config.Config{MovePlanOnCompletion: true},
 				},
+				planMoved:   false,
 				planMoveErr: errors.New("commit plan move: hook rejected"),
 				wantPath:    "docs/plans/feature.md",
 				wantNote:    true,
@@ -3248,7 +3248,8 @@ func TestDisplayStats(t *testing.T) {
 					Mode:     processor.ModeReview,
 					Config:   &config.Config{MovePlanOnCompletion: true},
 				},
-				wantPath: "docs/plans/feature.md",
+				planMoved: false,
+				wantPath:  "docs/plans/feature.md",
 			},
 		}
 
@@ -3267,7 +3268,7 @@ func TestDisplayStats(t *testing.T) {
 				req.Colors = colors
 
 				output := captureStdout(t, func() {
-					displayStats(req, baseLog, baseLog, git.DiffStats{}, "1s", "main", tc.archivedPlan, tc.planMoveErr)
+					displayStats(req, baseLog, baseLog, git.DiffStats{}, "1s", "main", tc.planMoved, tc.planMoveErr)
 				})
 				assert.Contains(t, output, "  plan: "+tc.wantPath+"\n")
 				if tc.wantNote {
@@ -3528,12 +3529,13 @@ func TestArchivePlanWorktree(t *testing.T) {
 			mainHead := gitOut(t, run.mainDir, "rev-parse", "HEAD")
 			mainStatus := gitOut(t, run.mainDir, "status", "--porcelain")
 
-			archived, err := archivePlan(run.archiveRequest(testColors()), log)
+			moved, err := archivePlan(run.archiveRequest(testColors()), log)
 			require.NoError(t, err)
+			assert.True(t, moved)
+
 			completedRel := filepath.Join("docs", "plans", "completed", "feature.md")
-			assert.Equal(t, filepath.Join(run.wtPath, completedRel), archived)
-			content := gitOut(t, run.wtPath, "show", "HEAD:"+filepath.ToSlash(completedRel))
-			assert.Contains(t, content, "- [x] step", "feature branch must carry the ticked plan")
+			archived := gitOut(t, run.wtPath, "show", "HEAD:"+filepath.ToSlash(completedRel))
+			assert.Contains(t, archived, "- [x] step", "feature branch must carry the ticked plan")
 
 			tree := strings.Split(gitOut(t, run.wtPath, "ls-tree", "-r", "HEAD", "--name-only"), "\n")
 			assert.NotContains(t, tree, filepath.ToSlash(run.planRel), "source must not survive on the feature branch")
@@ -3566,9 +3568,9 @@ func TestArchivePlanWorktree(t *testing.T) {
 		require.NoError(t, os.MkdirAll(hooks, 0o750))
 		writeExecutable(t, filepath.Join(hooks, "commit-msg"), "#!/bin/sh\nexit 1\n")
 
-		archived, err := archivePlan(run.archiveRequest(testColors()), log)
+		moved, err := archivePlan(run.archiveRequest(testColors()), log)
 		require.Error(t, err)
-		assert.Empty(t, archived)
+		assert.False(t, moved)
 		assert.True(t, run.preserve.Load(), "a rejected archive must mark the worktree for retention")
 
 		assert.Equal(t, featureHead, gitOut(t, run.wtPath, "rev-parse", "HEAD"), "feature branch must not advance")
@@ -3590,13 +3592,13 @@ func TestArchivePlanWorktree(t *testing.T) {
 		runGit(t, run.wtPath, "commit", "-m", "stop tracking plans")
 
 		req := run.archiveRequest(testColors())
-		archived, err := archivePlan(req, log)
+		moved, err := archivePlan(req, log)
 		require.NoError(t, err)
-		assert.NotEmpty(t, archived)
+		assert.True(t, moved)
 		assert.True(t, run.preserve.Load())
 
 		output := captureStdout(t, func() {
-			displayStats(req, log, log, git.DiffStats{}, "1s", "feature", archived, err)
+			displayStats(req, log, log, git.DiffStats{}, "1s", "feature", moved, err)
 		})
 		assert.NotContains(t, output, "committed on branch")
 		assert.NotContains(t, output, "plan archive did not complete")
@@ -3624,9 +3626,9 @@ func TestArchivePlanWorktree(t *testing.T) {
 		runGit(t, run.wtPath, "mv", run.planRel, "docs/plans/completed/feature.md")
 		runGit(t, run.wtPath, "commit", "-m", "archive plan")
 
-		archived, err := archivePlan(run.archiveRequest(testColors()), log)
+		moved, err := archivePlan(run.archiveRequest(testColors()), log)
 		require.NoError(t, err)
-		assert.NotEmpty(t, archived)
+		assert.True(t, moved)
 		assert.False(t, run.preserve.Load())
 	})
 
