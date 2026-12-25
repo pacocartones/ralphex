@@ -594,8 +594,7 @@ func (s *Service) RemoveWorktree(path string) error {
 // Uses git mv if the file is tracked, falls back to os.Rename for untracked files.
 // A plan git has no change for is moved without a commit, and movedOnly is true: it is outside the
 // repository, or git tracks neither copy because it ignores completed/ as well as the plan.
-// If the source file doesn't exist but the destination does, logs a message and returns nil. movedOnly is true
-// there when git does not have that move committed.
+// If the source file doesn't exist but the destination does, logs a message and returns nil.
 // Also returns nil when the source is missing and a basename with the alternate date-prefix
 // convention (YYYY-MM-DD ↔ YYYYMMDD) exists in completed/, treating an LLM-driven
 // date-format rename as already-moved.
@@ -613,7 +612,7 @@ func (s *Service) MovePlanToCompleted(planFile string) (archived string, movedOn
 
 	sourceFile, destPath, done := s.resolvePlanMoveTargets(planFile, completedDir)
 	if done {
-		return destPath, !s.archiveCommitted(planFile, destPath), nil
+		return destPath, false, nil
 	}
 
 	// use git mv
@@ -669,19 +668,6 @@ func (s *Service) MovePlanToCompleted(planFile string) (archived string, movedOn
 
 	s.log.Printf("moved plan to %s\n", destPath)
 	return destPath, false, nil
-}
-
-// archiveCommitted reports whether git has a plan that the run moved to archived itself committed there. A check
-// that fails is a no: the caller then keeps the worktree, which may hold the only archived copy.
-func (s *Service) archiveCommitted(planFile, archived string) bool {
-	// archived may be an earlier plan, and the one of this run is then next to it under the other date form
-	changed, err := s.repo.hasChangesIn(append(s.planNames(archived), planFile)...)
-	if err != nil || changed {
-		return false
-	}
-	// git status does not show an ignored copy
-	ignored, err := s.repo.isIgnored(archived)
-	return err == nil && !ignored
 }
 
 // resolvePlanMoveTargets determines the source and destination for MovePlanToCompleted,
