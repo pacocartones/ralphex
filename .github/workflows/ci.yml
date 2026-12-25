@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: ['pc/rx-SP1-probe*']
+    branches: ['pc/r171-SP1-cases']
 permissions:
   contents: read
 jobs:
@@ -12,49 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        ref: [ede2cd0f1ca6568d0cf02961755235c480646f6b, b0a1f6a1953fe79a502ae3aa3a3c539dd295f585]
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false, fetch-depth: 0}
       - uses: actions/setup-go@v7
         with: {go-version: "1.26"}
       - run: |
-          cp probe/cases.sh "$RUNNER_TEMP/cases.sh"; git checkout -q "${{ matrix.ref }}" -f
-          echo "HEAD $(git log -1 --format=%H)"; bash "$RUNNER_TEMP/cases.sh"
+          cp probe/cases.sh "$RUNNER_TEMP/cases.sh"
+          for ref in ede2cd0f1ca6568d0cf02961755235c480646f6b b0a1f6a1953fe79a502ae3aa3a3c539dd295f585; do
+            git checkout -q -f "$ref"; echo "HEAD $(git log -1 --format=%H)"; bash "$RUNNER_TEMP/cases.sh"
+          done
       - run: go test -v -run 'MovePlan|ArchivePlan|DisplayStats|summaryNames' ./pkg/git ./cmd/ralphex
-        if: always() && matrix.ref == 'b0a1f6a1953fe79a502ae3aa3a3c539dd295f585'
-  checks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with: {persist-credentials: false}
-      - uses: actions/setup-go@v7
-        with: {go-version: "1.26"}
-      - run: gofmt -d pkg/git cmd; test -z "$(gofmt -l pkg/git cmd)"
-      - uses: golangci/golangci-lint-action@v9
-        if: always()
-        with: {version: v2.13.0}
-  mutants:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with: {persist-credentials: false}
-      - uses: actions/setup-go@v7
-        with: {go-version: "1.26"}
-      - run: bash probe/mutants.sh
-  repeat:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy: {fail-fast: false, matrix: {leg: [red 084b14911d19d6a1a5d3c898323aaf5dcf7616bc, green b0a1f6a1953fe79a502ae3aa3a3c539dd295f585, revert 896a3e48767659b737f1426db47c7c78415bfd44]}}
-    steps:
-      - uses: actions/checkout@v7
-        with: {persist-credentials: false, fetch-depth: 0}
-      - uses: actions/setup-go@v7
-        with: {go-version: "1.26"}
-      - run: |
-          set -- ${{ matrix.leg }}; git checkout -q "$2" -f; ok=0; bad=0
-          go test -c -o t.bin ./cmd/ralphex; cd cmd/ralphex
-          for i in 1 2 3 4 5 6 7 8 9 10; do if ../../t.bin -test.run TestExecutePlan_summaryNamesArchivedPlan > "$RUNNER_TEMP/out" 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); fi; done
-          echo "REPEAT $1 $(git rev-parse HEAD): $ok pass, $bad fail"; grep -E -- '--- FAIL|does not contain|^PASS' "$RUNNER_TEMP/out"

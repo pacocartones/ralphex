@@ -56,4 +56,8 @@ new; WT=$w; P=$D; mk; git add -A; git commit -qm p; printf '#!/bin/sh\ngrep -q "
 done
 new; WT=; git checkout -q -b f; echo docs/plans/ > .gitignore; git add -A; git commit -qm i; P=$D; mk; export RENAME=$C; run; show "in place: ignored plan, renamed"
 new; WT=; git checkout -q -b f; P=$(mktemp -d)/2026-05-12-f.md; mk '# P\n\n### Task 1: a\n- [x] a\n'; run; show "in place: plan outside the repository"
+for w in --worktree ""; do n=${w:-in place}
+new; WT=$w; P=docs/plans/f.md; mk; git add -A; git commit -qm p; P=docs/plans/F.md; if [ -e $P ]; then XTRA=--branch=f; run; show "$n: file name typed in another case"; ls docs/plans/completed 2>/dev/null; git ls-tree -r --name-only f docs/plans; fi
+new; WT=$w; P=docs/plans/f.md; mk; git add -A; git commit -qm p; P=Docs/Plans/f.md; if [ -e $P ]; then run; show "$n: directory typed in another case"; git ls-tree -r --name-only f docs/plans; fi
+done
 exit 0
