@@ -2146,7 +2146,7 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 		archived = "docs/plans/completed/f.md"
 		oldPlan  = "# Old\n\n### Task 1: a\n- [ ] a\n"
 		newPlan  = "# New\n\n### Task 1: b\n- [ ] b\n"
-		refused  = "branch \"feature\" already exists and does not have the committed plan"
+		refused  = "branch \"feature\" already exists and has another plan of this name in completed/"
 	)
 	commit := func(t *testing.T, dir, name, content string) {
 		t.Helper()
@@ -2202,10 +2202,6 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 				runGit(t, dir, "checkout", "master")
 				commit(t, dir, "docs/plans/2026-05-12-f.md", newPlan)
 			}},
-		{name: "branch without any plan", wantErr: refused, setup: func(t *testing.T, dir string) {
-			runGit(t, dir, "branch", "feature")
-			commit(t, dir, file, newPlan)
-		}},
 		{name: "same text only in a neighbor that the name matches", file: "docs/plans/f[1].md", wantErr: refused,
 			setup: func(t *testing.T, dir string) {
 				finished(t, dir, "docs/plans/f1.md", newPlan)
@@ -2292,30 +2288,32 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 		require.ErrorContains(t, err, refused)
 	})
 
-	t.Run("link to a file that git does not have", func(t *testing.T) {
+	t.Run("link to a plan that git does not have", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("needs a symlink")
 		}
 		dir := setupExternalTestRepo(t)
+		commit(t, dir, "specs/completed/f.md", oldPlan)
 		commit(t, dir, ".gitignore", "specs/\n")
-		commit(t, dir, "specs/f.md", newPlan)
-		require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs", "plans"), 0o750))
+		runGit(t, dir, "branch", "feature")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "specs", "f.md"), []byte(newPlan), 0o600))
 		planFile := filepath.Join(dir, "docs", "plans", "f.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(planFile), 0o750))
 		require.NoError(t, os.Symlink("../../specs/f.md", planFile))
 		runGit(t, dir, "add", "-A")
 		runGit(t, dir, "commit", "-m", "link")
-		runGit(t, dir, "branch", "feature")
 		svc, err := NewService(dir, noopServiceLogger())
 		require.NoError(t, err)
 		_, _, err = svc.CreateWorktreeForPlan(planFile, "master", "feature")
-		require.NoError(t, err)
+		require.ErrorContains(t, err, "HEAD:specs/f.md")
+		assert.NoDirExists(t, filepath.Join(dir, ".ralphex", "worktrees", "feature"))
 	})
 
 	t.Run("failed check stops before the worktree", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("needs a shell script in place of git")
 		}
-		for _, call := range []string{"ls-tree refs/heads/*", "ls-tree HEAD *", "log *"} {
+		for _, call := range []string{"ls-tree * docs/plans/f.md", "ls-tree * docs/plans/completed/f.md", "log *"} {
 			t.Run(call, func(t *testing.T) {
 				dir := setupExternalTestRepo(t)
 				finished(t, dir, file, newPlan)
@@ -2326,7 +2324,6 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 				svc, err := NewService(dir, noopServiceLogger(), vcs)
 				require.NoError(t, err)
 				_, _, err = svc.CreateWorktreeForPlan(filepath.Join(dir, "docs", "plans", "f.md"), "master", "feature")
-				require.ErrorContains(t, err, "look for plan on branch")
 				require.ErrorContains(t, err, "broken")
 				assert.NoDirExists(t, filepath.Join(dir, ".ralphex", "worktrees", "feature"))
 			})
