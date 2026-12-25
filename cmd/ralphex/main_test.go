@@ -3630,6 +3630,26 @@ func TestArchivePlanWorktree(t *testing.T) {
 		assert.False(t, run.preserve.Load())
 	})
 
+	t.Run("uncommitted_move_by_the_run_keeps_worktree", func(t *testing.T) {
+		run := setupWorktreeRun(t, true)
+		log := newLog(t)
+		archivedPath := filepath.Join(run.wtPath, "docs", "plans", "completed", "feature.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(archivedPath), 0o750))
+		require.NoError(t, os.Rename(run.wtPlanPath, archivedPath))
+
+		req := run.archiveRequest(testColors())
+		archived, err := archivePlan(req, log)
+		require.NoError(t, err)
+		output := captureStdout(t, func() {
+			displayStats(req, log, log, git.DiffStats{}, "1s", "feature", archived, err)
+		})
+		assert.NotContains(t, output, "committed on branch")
+		assert.Contains(t, output, "worktree kept at "+run.wtGitSvc.Root())
+
+		cleanupWorktree(run.mainGitSvc, run.mainDir, run.wtPath, run.preserve)
+		assert.FileExists(t, archivedPath)
+	})
+
 	// archiving is best effort: a rejected commit must not turn a finished run into a failure
 	t.Run("rejected_commit_keeps_run_green", func(t *testing.T) {
 		run := setupWorktreeRun(t, true)
