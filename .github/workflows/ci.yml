@@ -1,24 +1,20 @@
 name: build
 on:
   push:
-    branches: ['pc/r180-WL1-probe*']
+    branches: ['pc/r180-WL1-macos*']
 permissions:
   contents: read
 jobs:
-  cases:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy: {fail-fast: false, matrix: {leg: [base, head, variant]}}
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false, fetch-depth: 0}
       - uses: actions/setup-go@v7
         with: {go-version: "1.26"}
       - run: |
-          pipx install mercurial || true
-          cp probe/r180.sh "$RUNNER_TEMP/r180.sh"
-          case "${{ matrix.leg }}" in base) ref=c780cb7b0610c4de6b53d3bdb5f59395314322bc;; *) ref=926b611bbc591a843d12701a3774e71005ee1d41;; esac
-          git checkout -q -f $ref; echo "HEAD $(git rev-parse HEAD) ${{ matrix.leg }}"
-          if [ "${{ matrix.leg }}" = variant ]; then sed -i 's/s.planNames(planFile), filepath.Dir(archived))/s.planNames(planFile), archived, filepath.Dir(archived))/' pkg/git/service.go; git diff | cat; test -n "$(git diff)"; fi
-          export HG2GIT=$PWD/scripts/hg2git/hg2git.sh PATH=$HOME/.local/bin:/opt/pipx_bin:$PATH; hg --version | head -1 || true
-          bash "$RUNNER_TEMP/r180.sh"
+          cp probe/r180.sh probe/cases.sh "$RUNNER_TEMP/"
+          git checkout -q -f 926b611bbc591a843d12701a3774e71005ee1d41; echo "HEAD $(git rev-parse HEAD)"
+          bash "$RUNNER_TEMP/cases.sh"; bash "$RUNNER_TEMP/r180.sh"
+      - run: go test -v -run 'MovePlan|ArchivePlan|DisplayStats' ./pkg/git ./cmd/ralphex
