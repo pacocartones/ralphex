@@ -674,16 +674,15 @@ func (s *Service) MovePlanToCompleted(planFile string) (archived string, movedOn
 // archiveCommitted reports whether a plan that the run archived itself is committed. A failed check is a no: the
 // caller then keeps the worktree, which may hold the only copy.
 func (s *Service) archiveCommitted(planFile, archived string) bool {
-	// all of completed/, because archived may be an earlier plan and the one of this run may have another name.
-	// archived itself too: git may have completed/ under another path, a link's target or another letter case
-	changed, err := s.repo.hasChangesIn(append(s.planNames(planFile), archived, filepath.Dir(archived))...)
+	// all of completed/, because archived may be an earlier plan and the one of this run may have another name
+	changed, err := s.repo.hasChangesIn(append(s.planNames(planFile), filepath.Dir(archived))...)
 	if err != nil {
 		s.log.Printf("warning: failed to check the archived plan: %v\n", err)
 	}
 	if err != nil || changed {
 		return false
 	}
-	// git status does not show an ignored copy. the error is not logged: a plan outside the repository ends here too
+	// git status does not show an ignored copy
 	ignored, err := s.repo.isIgnored(archived)
 	return err == nil && !ignored
 }
