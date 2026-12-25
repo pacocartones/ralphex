@@ -588,8 +588,8 @@ func (s *Service) RemoveWorktree(path string) error {
 // The commit is restricted to the plan paths, so unrelated staged changes in the
 // repository are left staged rather than swept into it.
 // Creates the completed/ directory if it doesn't exist.
-// archived is where the plan is now, which has another basename than planFile after a rename during the run.
-// It is empty when the move failed.
+// archived is the path in completed/, with the name the plan has after a rename during the run. It is empty when
+// the move failed.
 // Uses git mv if the file is tracked, falls back to os.Rename for untracked files.
 // A plan git has no change for is moved without a commit, and movedOnly is true: it is outside the
 // repository, or git tracks neither copy because it ignores completed/ as well as the plan.
