@@ -3666,3 +3666,57 @@ func TestArchivePlanWorktree(t *testing.T) {
 		assert.DirExists(t, run.wtPath)
 	})
 }
+
+func TestExecutePlan_summaryNamesArchivedPlan(t *testing.T) {
+	const dashed, compact = "docs/plans/2026-05-12-foo.md", "docs/plans/20260512-foo.md"
+	tests := []struct {
+		name  string
+		files []string // the plan as the run left it, and copies of earlier runs
+		want  string
+	}{
+		{name: "same name", files: []string{dashed}, want: "docs/plans/completed/2026-05-12-foo.md"},
+		{name: "renamed", files: []string{compact}, want: "docs/plans/completed/20260512-foo.md"},
+		{name: "renamed, with an earlier plan under the old name",
+			files: []string{compact, "docs/plans/completed/2026-05-12-foo.md"}, want: "docs/plans/completed/20260512-foo.md"},
+		{name: "renamed and archived by the run",
+			files: []string{"docs/plans/completed/20260512-foo.md"}, want: "docs/plans/completed/20260512-foo.md"},
+		{name: "renamed and ignored", files: []string{compact, "docs/plans/.gitignore"},
+			want: "docs/plans/completed/20260512-foo.md"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(setupTestRepo(t))
+			root, err := os.Getwd()
+			require.NoError(t, err)
+			for _, file := range tc.files {
+				content := "# Foo\n\n### Task 1: do it\n\n- [x] step\n"
+				if filepath.Base(file) == ".gitignore" {
+					content = "*\n"
+				}
+				path := filepath.Join(root, filepath.FromSlash(file))
+				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+				require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+			}
+			runGit(t, root, "checkout", "-b", "feature")
+			runGit(t, root, "add", ".")
+			runGit(t, root, "commit", "--allow-empty", "-m", "task 1 done")
+			gitSvc, err := git.NewService(root, noopLogger())
+			require.NoError(t, err)
+			fake := filepath.Join(t.TempDir(), "fake-claude")
+			writeExecutable(t, fake, "#!/bin/sh\necho '{\"type\":\"assistant\",\"message\":{\"content\":"+
+				"[{\"type\":\"text\",\"text\":\"<<<RALPHEX:ALL_TASKS_DONE>>>\"}]}}'\n")
+
+			output := captureStdout(t, func() {
+				err = executePlan(t.Context(), opts{MaxIterations: 1, NoColor: true}, executePlanRequest{
+					PlanFile: filepath.Join(root, filepath.FromSlash(dashed)), Mode: processor.ModeTasksOnly, GitSvc: gitSvc,
+					Config: &config.Config{MovePlanOnCompletion: true, ClaudeCommand: fake}, Colors: testColors(),
+					DefaultBranch: "master", BaseRef: "master",
+				})
+			})
+			require.NoError(t, err)
+			_, summary, _ := strings.Cut(output, "\ncompleted in ")
+			assert.Contains(t, summary, "  plan: "+filepath.FromSlash(tc.want)+"\n")
+			assert.FileExists(t, filepath.Join(root, filepath.FromSlash(tc.want)))
+		})
+	}
+}
