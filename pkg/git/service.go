@@ -37,7 +37,6 @@ type backend interface {
 	isIgnored(path string) (bool, error)
 	fileAt(rev, rel string) (content string, found bool, err error)
 	lastCommitWith(rev, text string, paths ...string) (string, error)
-	replacedInCommits(rev, object string, paths ...string) (bool, error)
 	hasChangesOtherThan(path string) ([]string, error)
 	operationInProgress() (string, error)
 	hasChangesIn(paths ...string) (bool, error)
@@ -311,8 +310,7 @@ func (s *Service) CreateBranchForPlan(planFile, defaultBranch, branchOverride st
 // ordinary uncommitted files in the source checkout are logged but do not block creation. an
 // uncommitted selected plan is copied into the worktree and committed on the feature branch, unless
 // that branch already has it and the plan was not edited since: its copy then holds the finished tasks.
-// a plan that the worktree would not contain is an error when it is ignored and was never committed, or when an
-// existing branch has another plan archived under its name.
+// an ignored plan that was never committed is an error: the worktree would not contain it.
 func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride string) (string, bool, error) {
 	planFile = s.resolveFilesystemCase(planFile)
 
@@ -355,11 +353,6 @@ func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride 
 		if keep {
 			s.log.Printf("branch %s already has this plan, using its copy; pass a new --branch to start over\n", branchName)
 			planHasChanges = false
-		}
-	}
-	if !planHasChanges {
-		if archivedErr := s.checkArchivedPlan(planFile, branchName); archivedErr != nil {
-			return "", false, archivedErr
 		}
 	}
 
@@ -437,45 +430,6 @@ func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
 		return false, err
 	}
 	return sameAsSource(before), nil
-}
-
-// checkArchivedPlan returns an error when an existing branch has the committed planFile only in completed/ and that is
-// another plan of the same name: the run would report that one as done. It is the same plan when the branch had the
-// text that HEAD has, and then changed or removed it, as a run does.
-func (s *Service) checkArchivedPlan(planFile, branch string) error {
-	if !s.repo.branchExists(branch) {
-		return nil
-	}
-	rel, err := s.relativeInRepo(planFile)
-	if err != nil {
-		return err
-	}
-	// git has the names that are on disk, and on macOS the caller may hold a directory in another case
-	onDisk := s.repo.root()
-	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
-		onDisk = s.resolveFilesystemCase(filepath.Join(onDisk, part))
-	}
-	if rel, err = filepath.Rel(s.repo.root(), onDisk); err != nil {
-		return fmt.Errorf("relative path: %w", err)
-	}
-
-	ref := "refs/heads/" + branch
-	if _, live, liveErr := s.planAt(ref, rel); liveErr != nil || live {
-		return liveErr
-	}
-	_, archived, err := s.planAt(ref, filepath.Join(filepath.Dir(rel), "completed", filepath.Base(rel)))
-	if err != nil || !archived {
-		return err
-	}
-	same, err := s.repo.replacedInCommits(ref, "HEAD:"+filepath.ToSlash(rel), s.planNames(rel)...)
-	if err != nil {
-		return fmt.Errorf("compare plan with branch %q: %w", branch, err)
-	}
-	if !same {
-		return fmt.Errorf("branch %q already exists and has another plan of this name in completed/, so %s would not run; "+
-			"pass a new branch name with --branch", branch, planFile)
-	}
-	return nil
 }
 
 // planNames returns the names git may have for a plan: its own one, and the other date form of it if there is one.
