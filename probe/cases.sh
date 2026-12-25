@@ -20,13 +20,13 @@ if n == os.environ.get("STOP_AT"):
 open(os.environ["RAN"], "a").write(n + " ")
 s = s[:i] + "[x]" + s[i+3:]
 q = p[0]
-if os.environ.get("RENAME"):
+if os.environ.get("RENAME") and not ("completed" in os.environ["RENAME"] and "[ ]" in s):
     q = os.environ["RENAME"]
     if p[0] != q and not os.path.exists(q):
         os.makedirs(os.path.dirname(q), exist_ok=True)
         if subprocess.run(["git", "mv", p[0], q], stderr=subprocess.DEVNULL).returncode: os.rename(p[0], q)
 open(q, "w", newline="").write(s)
-subprocess.run(["git", "commit", "-qam", "task " + n], check=True)
+subprocess.run(["git", "commit", "-qam", "task " + n])
 say("<<<RALPHEX:ALL_TASKS_DONE>>>" if "[ ]" not in s else "done")
 P
 chmod +x "$T/claude"
@@ -49,7 +49,7 @@ new; WT=$w; P=$D; mk; run; show "$n: not renamed"
 new; WT=$w; P=$D; mk; export RENAME=$C; run; show "$n: dashed to compact"
 new; WT=$w; P=$C; mk; export RENAME=$D; run; show "$n: compact to dashed"
 new; WT=$w; P=$D; stale 2026-05-12-f.md; mk; export RENAME=$C; run; show "$n: renamed, an earlier plan archived under the old name"
-new; WT=$w; P=$D; mk; export RENAME=$A/20260512-f.md; STOP_AT= run; show "$n: the run renames and archives it itself"
+new; WT=$w; P=$D; mk; export RENAME=$A/20260512-f.md; run; show "$n: the run renames and archives it itself"
 new; WT=$w; P=$D; stale 2026-05-12-f.md; mk; export RENAME=$A/20260512-f.md; run; show "$n: the same, with an earlier plan archived under the old name"
 new; WT=$w; cfg "move_plan_on_completion = false"; P=$D; mk; export RENAME=$C; run; show "$n: archive off, renamed"
 new; WT=$w; P=$D; mk; git add -A; git commit -qm p; printf '#!/bin/sh\ngrep -q "move completed" "$1" && exit 1; exit 0\n' > .git/hooks/commit-msg; chmod +x .git/hooks/commit-msg; export RENAME=$C; run; show "$n: renamed, a hook refuses the archive commit"

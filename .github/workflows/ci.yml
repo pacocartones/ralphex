@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        ref: [ede2cd0f1ca6568d0cf02961755235c480646f6b, ee0a50cf9d2e79d6d63501e297499198c46f6c6b]
+        ref: [ede2cd0f1ca6568d0cf02961755235c480646f6b, cfc1a9e57afc75a34fd0d0aaa96b0fece88bb63b]
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false, fetch-depth: 0}
@@ -22,7 +22,7 @@ jobs:
           cp probe/cases.sh "$RUNNER_TEMP/cases.sh"; git checkout -q "${{ matrix.ref }}" -f
           echo "HEAD $(git log -1 --format=%H)"; bash "$RUNNER_TEMP/cases.sh"
       - run: go test -v -run 'MovePlan|ArchivePlan|DisplayStats|summaryNames' ./pkg/git ./cmd/ralphex
-        if: always() && matrix.ref == 'ee0a50cf9d2e79d6d63501e297499198c46f6c6b'
+        if: always() && matrix.ref == 'cfc1a9e57afc75a34fd0d0aaa96b0fece88bb63b'
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
