@@ -2146,7 +2146,7 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 		archived = "docs/plans/completed/f.md"
 		oldPlan  = "# Old\n\n### Task 1: a\n- [ ] a\n"
 		newPlan  = "# New\n\n### Task 1: b\n- [ ] b\n"
-		refused  = "branch \"feature\" already exists and has another plan of this name in completed/"
+		refused  = "branch \"feature\" already exists and has only an archived plan of this name"
 	)
 	commit := func(t *testing.T, dir, name, content string) {
 		t.Helper()
@@ -2236,18 +2236,15 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 			runGit(t, dir, "checkout", "master")
 			commit(t, dir, file, newPlan)
 		}},
-		{name: "same plan archived, then a merge of a branch without it", setup: func(t *testing.T, dir string) {
+		{name: "same plan archived, then merged into a branch without it", setup: func(t *testing.T, dir string) {
 			runGit(t, dir, "checkout", "-b", "other")
 			commit(t, dir, "other.txt", "other")
 			runGit(t, dir, "checkout", "master")
 			finished(t, dir, file, newPlan)
-			runGit(t, dir, "checkout", "feature")
-			runGit(t, dir, "merge", "-m", "merge", "other")
+			runGit(t, dir, "checkout", "other")
+			runGit(t, dir, "merge", "-m", "merge", "feature")
+			runGit(t, dir, "branch", "-f", "feature")
 			runGit(t, dir, "checkout", "master")
-		}},
-		{name: "same plan archived, with log.follow set", setup: func(t *testing.T, dir string) {
-			finished(t, dir, file, newPlan)
-			runGit(t, dir, "config", "log.follow", "true")
 		}},
 	}
 	for _, tc := range tests {

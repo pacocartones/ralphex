@@ -33,7 +33,7 @@ git config --global user.name t; git config --global user.email t@example.com; g
 new() { cfg ""; unset STOP_AT HOW RENAME; WT=--worktree; XTRA=; R=$(mktemp -d); cd "$R"; git init -q; echo x > README.md; git add .; git commit -qm init; mkdir -p docs/plans specs; P=docs/plans/f.md; }
 two='# P\n\n### Task 1: a\n- [ ] a\n\n### Task 2: b\n- [ ] b\n'
 mk() { mkdir -p "${P%/*}"; printf "${1:-$two}" > "$P"; }
-run() { export RAN=$T/ran; : > "$RAN"; "$TO" 25 "$T/ralphex" $WT --tasks-only --no-color $XTRA "$P" < /dev/null > "$T/log" 2>&1; rc=$?; }
+run() { export RAN=$T/ran; : > "$RAN"; "$TO" 25 "$T/ralphex" $WT $([ -n "$FULL" ] || echo --tasks-only) --no-color $XTRA "$P" < /dev/null > "$T/log" 2>&1; rc=$?; }
 stop() { STOP_AT=$1 run; }
 R=; PART=${1:-0} PARTS=${2:-1}; part() { [ $(($1 % PARTS)) = "$PART" ]; }
 show() { printf '%s\ttasks run: %s| exit %s | %s | branches %s | worktrees %s\n' "$1" "$(cat "$RAN")" "$rc" "$(sed 's/\x1b\[[0-9;]*m//g' "$T/log" | grep -E '^error|already has this|no changes added|completed successfully|all tasks' | sed "s#$R#R#g; s#/private##g" | cut -c1-260 | sed 's/^\[[0-9: -]*\] //' | tr '\n' ';')" "$(git for-each-ref --format='%(refname:short)' refs/heads | tr '\n' ',')" "$(git worktree list | wc -l | tr -d ' ')"; }
@@ -128,6 +128,18 @@ fi
 if part 41; then new; mk; c p; run; O=$R; R=$(mktemp -d); git clone -q --depth 1 "file://$O" "$R"; cd "$R"; git fetch -q --depth 1 origin f:f; run; show "B30 shallow clone with the finished branch, again"
 fi
 if part 42; then new; mk; c p; O=$R; R=$(mktemp -d); git clone -q --depth 1 "file://$O" "$R"; cd "$R"; run; git -C "$O" commit -q --allow-empty -m 3; git fetch -q --depth 1; git reset -q --hard origin/master; run; show "B31 finished in a shallow clone, fetched again with depth 1, again"
+fi
+if part 53; then new; git checkout -q -b side; echo s > s; c s; git checkout -q master; mk; c p; run; inwt side 'git merge -q -m m f; git branch -f f'; run; show "B36 finished, merged into a branch without the plan, f moved there, again"
+fi
+if part 54; then new; mk; run; inwt f 'git reset -q --soft master; git commit -qm one'; c late; run; show "B37 untracked, finished, branch squashed, then committed on master, again"
+fi
+if part 55; then new; mkdir -p docs/plans/completed; printf "${old//\[ \]/[x]}" > docs/plans/completed/f.md; mk; c p; git branch f; inwt f 'git rm -q docs/plans/f.md; git commit -qm drop'; run; show "B38 old plan archived on master, new one committed, the branch deleted the new one"
+fi
+if part 56; then new; mk; run; c late; git merge -q -m m f; run; show "B39 untracked, finished, committed on master, branch merged, again"
+fi
+if part 57; then new; mk; c p; run; FULL=1 run; show "B40 committed, finished, again in full mode"; grep -c "review" "$T/log"
+fi
+if part 58; then new; mk; run; P=Docs/Plans/f.md; if [ -e $P ]; then run; show "M6 untracked, finished, directory in another case, again"; fi
 fi
 hist() { for i in 1 2 3 4 5; do echo $i > README.md; mkdir -p docs/plans; echo $i > docs/plans/o.txt; c $i; done; git config uploadpack.allowFilter true; git config uploadpack.allowAnySHA1InWant true; O=$R; R=$(mktemp -d); git clone -q --filter=$1 "file://$O" "$R"; cd "$R"; }
 if part 43; then for f in tree:0 blob:none; do new; mk; c p; hist $f; run; mv "$O" "$O.gone"; run; show "B32 clone with --filter=$f, remote gone, finished, again"; done

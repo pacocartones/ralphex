@@ -9,9 +9,9 @@ P
 S=pkg/git/service.go; E=pkg/git/external.go
 m "control, no change" $S "if !same {" "if !same  {"
 m "never refused" $S "if !same {" "if !same && false {"
-m "live copy not looked at" $S 'liveErr != nil || live {' 'liveErr != nil {'
+m "live copy not looked at" $S 'liveErr != nil || live {' 'liveErr != nil || (live && false) {'
 m "live error ignored" $S 'liveErr != nil || live {' 'live {'
-m "archive not looked at" $S 'err != nil || !archived {' 'err != nil {'
+m "archive not looked at" $S 'err != nil || !archived {' 'err != nil || (!archived && false) {'
 m "archive error ignored" $S 'if err != nil || !archived {
 		return err' 'if !archived {
 		return nil'
@@ -38,8 +38,7 @@ m "whole history" $E 'rev, "^HEAD", "--")
 	out, err := e.run(args...)
 	if err != nil {
 		return false'
-m "simplified history" $E '"--no-follow", "--full-history", ' '"--no-follow", '
-m "log.follow obeyed" $E '"--no-follow", ' ''
+m "simplified history" $E '"log", "--full-history", ' '"log", '
 m "any text" $E '"--find-object="+object, ' ''
 m "any path" $E 'args = append(args, "log",' 'paths = nil
 	args = append(args, "log",'

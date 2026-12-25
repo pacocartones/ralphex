@@ -37,7 +37,7 @@ type backend interface {
 	isIgnored(path string) (bool, error)
 	fileAt(rev, rel string) (content string, found bool, err error)
 	lastCommitWith(rev, text string, paths ...string) (string, error)
-	replacedInCommits(rev, object string, paths ...string) (bool, error)
+	touchedInCommits(rev, object string, paths ...string) (bool, error)
 	hasChangesOtherThan(path string) ([]string, error)
 	operationInProgress() (string, error)
 	hasChangesIn(paths ...string) (bool, error)
@@ -312,7 +312,7 @@ func (s *Service) CreateBranchForPlan(planFile, defaultBranch, branchOverride st
 // uncommitted selected plan is copied into the worktree and committed on the feature branch, unless
 // that branch already has it and the plan was not edited since: its copy then holds the finished tasks.
 // a plan that the worktree would not contain is an error when it is ignored and was never committed, or when an
-// existing branch has another plan archived under its name.
+// existing branch has only an older plan of its name, in completed/.
 func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride string) (string, bool, error) {
 	planFile = s.resolveFilesystemCase(planFile)
 
@@ -439,9 +439,9 @@ func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
 	return sameAsSource(before), nil
 }
 
-// checkArchivedPlan returns an error when an existing branch has the committed planFile only in completed/ and that is
-// another plan of the same name: the run would report that one as done. It is the same plan when the branch had the
-// text that HEAD has, and then changed or removed it, as a run does.
+// checkArchivedPlan returns an error when an existing branch has the name of the committed planFile only in completed/:
+// the run would report that archived plan as done. It is allowed when a commit of the branch that is not in HEAD added,
+// changed or removed the text that HEAD has, as then this branch already ran the same plan.
 func (s *Service) checkArchivedPlan(planFile, branch string) error {
 	if !s.repo.branchExists(branch) {
 		return nil
@@ -467,12 +467,12 @@ func (s *Service) checkArchivedPlan(planFile, branch string) error {
 	if err != nil || !archived {
 		return err
 	}
-	same, err := s.repo.replacedInCommits(ref, "HEAD:"+filepath.ToSlash(rel), s.planNames(rel)...)
+	same, err := s.repo.touchedInCommits(ref, "HEAD:"+filepath.ToSlash(rel), s.planNames(rel)...)
 	if err != nil {
 		return fmt.Errorf("compare plan with branch %q: %w", branch, err)
 	}
 	if !same {
-		return fmt.Errorf("branch %q already exists and has another plan of this name in completed/, so %s would not run; "+
+		return fmt.Errorf("branch %q already exists and has only an archived plan of this name, so %s would not run; "+
 			"pass a new branch name with --branch", branch, planFile)
 	}
 	return nil

@@ -331,12 +331,12 @@ func (e *externalBackend) lastCommitWith(rev, text string, paths ...string) (str
 	return "", nil
 }
 
-// replacedInCommits reports whether a commit of rev that HEAD does not have put object at one of paths, or changed or
+// touchedInCommits reports whether a commit of rev that HEAD does not have added object at one of paths, or changed or
 // removed it there.
-func (e *externalBackend) replacedInCommits(rev, object string, paths ...string) (bool, error) {
-	args := make([]string, 0, 8+len(paths))
-	// without --full-history, git skips the commits of the branch when it was merged with one that never had the file
-	args = append(args, "log", "--no-follow", "--full-history", "--format=%H", "--find-object="+object, rev, "^HEAD", "--")
+func (e *externalBackend) touchedInCommits(rev, object string, paths ...string) (bool, error) {
+	args := make([]string, 0, 7+len(paths))
+	// without --full-history, git skips the commits of the branch when it was merged into one that never had the file
+	args = append(args, "log", "--full-history", "--format=%H", "--find-object="+object, rev, "^HEAD", "--")
 	for _, path := range paths {
 		args = append(args, ":(literal)"+path)
 	}
