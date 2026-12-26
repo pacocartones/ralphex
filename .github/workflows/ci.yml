@@ -1,72 +1,67 @@
 name: build
-
 on:
   push:
-    branches:
-    tags:
-  pull_request:
-
+    branches: ['pc/c201-WL1-m533-cases*']
 permissions:
   contents: read
-
 jobs:
-  build:
+  linux:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {ref: [e8b5920abd0234fc280961eba0e84014e1a27452, ad8e965d51ce999a339399434487af1e09e95fd4]}}
     steps:
-      - name: checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: set up go 1.26
-        uses: actions/setup-go@v7
-        with:
-          go-version: "1.26"
-        id: go
-
-      - name: build and test
-        run: |
-          go test -race -timeout=100s -covermode=atomic -coverprofile=$GITHUB_WORKSPACE/profile.cov_tmp ./...
-          grep -v -E "_mock.go|/mocks/" $GITHUB_WORKSPACE/profile.cov_tmp > $GITHUB_WORKSPACE/profile.cov
-
-      # the e2e suite runs only by manual dispatch; this keeps a dependency bump from breaking
-      # the e2e-tagged package unnoticed
-      - name: vet e2e package
-        run: go vet -tags=e2e ./e2e/...
-
-      - name: test docker wrapper script
-        run: python3 scripts/ralphex-dk.sh --test
-
-      - name: test container init script
-        run: sh scripts/internal/init-docker_test.sh
-
-      # the suites install their own mock CLIs; hg2git skips its live tests without an hg repo
-      - name: test wrapper scripts
-        shell: bash
-        run: git ls-files -z 'scripts/*_test.sh' ':!scripts/internal/*' | xargs -0 -n1 -t bash
-
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          # pinned: "latest" silently adopts new linters and turns a green master red
-          # without a commit touching the repo
-          version: v2.13.0
-
-      # pinned for the same reason as golangci-lint; vendor/ is third-party code and
-      # ralphex-dk.sh is a python script with a .sh name
-      - name: shellcheck
-        run: |
-          curl -fsSL -o /tmp/shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
-          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck.tar.xz" | sha256sum -c -
-          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
-          git ls-files -z '*.sh' '*.bash' ':!vendor/' ':!scripts/ralphex-dk.sh' | xargs -0 /tmp/shellcheck-v0.12.0/shellcheck
-
-      - name: install goveralls
-        run: go install github.com/mattn/goveralls@latest
-
-      - name: submit coverage
-        continue-on-error: true
-        run: $(go env GOPATH)/bin/goveralls -service="github" -coverprofile=$GITHUB_WORKSPACE/profile.cov
-        env:
-          COVERALLS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: |
+          pipx install mercurial || true
+          cp probe/*.sh "$RUNNER_TEMP/"; git checkout -q -f "${{ matrix.ref }}"; echo "HEAD $(git log -1 --format=%H)"
+          export HG2GIT=$PWD/scripts/hg2git/hg2git.sh PATH=$HOME/.local/bin:/opt/pipx_bin:$PATH; hg --version | head -1 || true
+          for c in cases r180 link; do bash "$RUNNER_TEMP/$c.sh" > "$RUNNER_TEMP/$c.out" 2>&1 & done; wait; cat "$RUNNER_TEMP/cases.out" "$RUNNER_TEMP/r180.out" "$RUNNER_TEMP/link.out"
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: |
+          cp probe/*.sh "$RUNNER_TEMP/"
+          for ref in e8b5920abd0234fc280961eba0e84014e1a27452 ad8e965d51ce999a339399434487af1e09e95fd4; do
+            git checkout -q -f $ref; echo "HEAD $(git log -1 --format=%H)"
+            for c in cases r180 link case7; do bash "$RUNNER_TEMP/$c.sh" > "$RUNNER_TEMP/$c.out" 2>&1 & done; wait; cat "$RUNNER_TEMP/cases.out" "$RUNNER_TEMP/r180.out" "$RUNNER_TEMP/link.out" "$RUNNER_TEMP/case7.out"
+          done
+      - run: |
+          for ref in 1a347c4d4d83c0a9329cac728db0b38356f3f6b9 ad8e965d51ce999a339399434487af1e09e95fd4; do
+            git checkout -q -f $ref; echo "TESTS $(git log -1 --format=%H)"
+            go test -v -run 'MovePlan|ArchivePlan|DisplayStats' ./pkg/git ./cmd/ralphex || true
+          done
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: gofmt -d pkg/git cmd; test -z "$(gofmt -l pkg/git cmd)"
+      - run: bash probe/mutants.sh
+        if: always()
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: {fail-fast: false, matrix: {leg: [red c45440a2b9d10180c3062aa22412d1df26dc9e37, green ad8e965d51ce999a339399434487af1e09e95fd4, revert 1d4c6904a7b44d586f20af0efaeef5887e87015c, old-code 1a347c4d4d83c0a9329cac728db0b38356f3f6b9]}}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - run: |
+          set -- ${{ matrix.leg }}; git checkout -q -f "$2"
+          for t in "pkg/git TestService_MovePlanToCompleted" "cmd/ralphex TestArchivePlanWorktree"; do
+            ok=0; bad=0; go test -c -o t.bin ./${t% *}
+            for i in 1 2 3 4 5 6 7 8 9 10; do if (cd ${t% *}; "$GITHUB_WORKSPACE/t.bin" -test.run "${t#* }") > "$RUNNER_TEMP/out" 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); fi; done
+            echo "REPEAT $1 ${t#* } $(git rev-parse HEAD): $ok pass, $bad fail"; grep -E -- '--- FAIL|^PASS' "$RUNNER_TEMP/out"
+          done
