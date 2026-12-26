@@ -711,7 +711,7 @@ func (s *Service) archiveCommitted(planFile, archived string) bool {
 	// all of completed/, because archived may be an earlier plan and the one of this run may have another name.
 	// archived itself too: git may have completed/ under another path, a link's target or another letter case, and
 	// then finds only the file
-	changed, err := s.repo.hasChangesIn(append(s.planNames(planFile), archived, filepath.Dir(archived))...)
+	changed, err := s.repo.hasChangesIn(append(s.planNames(planFile), filepath.Dir(archived))...)
 	if err != nil {
 		s.log.Printf("warning: failed to check the archived plan: %v\n", err)
 	}
