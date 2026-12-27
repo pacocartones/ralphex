@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/umputun/ralphex/pkg/status"
 )
@@ -69,43 +68,32 @@ const subagentProgressInterval = 10 * time.Second
 // PatternMatchError is returned when a configured error pattern is detected in output.
 type PatternMatchError struct {
 	Pattern string // the pattern that matched
-	Line    string // the output line that holds the match
 	HelpCmd string // command to run for more information (e.g., "claude /status")
 }
 
 func (e *PatternMatchError) Error() string {
-	return withLine(fmt.Sprintf("detected error pattern: %q", e.Pattern), e.Line)
+	return fmt.Sprintf("detected error pattern: %q", e.Pattern)
 }
 
 // LimitPatternError is returned when a configured rate limit pattern is detected in output.
 // when wait-on-limit is configured, the caller retries instead of exiting.
 type LimitPatternError struct {
 	Pattern string // the pattern that matched
-	Line    string // the output line that holds the match
 	HelpCmd string // command to run for more information
 }
 
 func (e *LimitPatternError) Error() string {
-	return withLine(fmt.Sprintf("detected limit pattern: %q", e.Pattern), e.Line)
+	return fmt.Sprintf("detected limit pattern: %q", e.Pattern)
 }
 
 // RetryPatternError is returned when a configured transient retry pattern is detected in output.
 // The processor maps it to existing timeout-style phase retries instead of rate-limit waiting.
 type RetryPatternError struct {
 	Pattern string // the pattern that matched
-	Line    string // the output line that holds the match
 }
 
 func (e *RetryPatternError) Error() string {
-	return withLine(fmt.Sprintf("detected retry pattern: %q", e.Pattern), e.Line)
-}
-
-// withLine appends the matched output line to msg, if there is one.
-func withLine(msg, line string) string {
-	if line == "" {
-		return msg
-	}
-	return msg + ": " + line
+	return fmt.Sprintf("detected retry pattern: %q", e.Pattern)
 }
 
 // CommandRunner abstracts command execution for testing.
@@ -487,14 +475,14 @@ func (e *ClaudeExecutor) patternError(patternText, signal string) error {
 	// still fire — they surface loudly instead of silently re-running, so they cannot drop work.
 	if signal == "" {
 		if pattern := matchPattern(patternText, e.RetryPatterns); pattern != "" {
-			return &RetryPatternError{Pattern: pattern, Line: matchedLine(patternText, pattern)}
+			return &RetryPatternError{Pattern: pattern}
 		}
 	}
 	if pattern := matchPattern(patternText, e.LimitPatterns); pattern != "" {
-		return &LimitPatternError{Pattern: pattern, Line: matchedLine(patternText, pattern), HelpCmd: "claude /usage"}
+		return &LimitPatternError{Pattern: pattern, HelpCmd: "claude /usage"}
 	}
 	if pattern := matchPattern(patternText, e.ErrorPatterns); pattern != "" {
-		return &PatternMatchError{Pattern: pattern, Line: matchedLine(patternText, pattern), HelpCmd: "claude /status"}
+		return &PatternMatchError{Pattern: pattern, HelpCmd: "claude /status"}
 	}
 	return nil
 }
@@ -759,31 +747,4 @@ func matchPattern(output string, patterns []string) string {
 		}
 	}
 	return ""
-}
-
-// matchedLine returns the first line of output that contains pattern, trimmed, truncated
-// and without control characters. pattern is a result of matchPattern on the same output.
-func matchedLine(output, pattern string) string {
-	patternLower := strings.ToLower(pattern)
-	for line := range strings.Lines(output) {
-		if strings.Contains(strings.ToLower(line), patternLower) {
-			printable := strings.Map(func(r rune) rune {
-				if unicode.IsControl(r) {
-					return ' '
-				}
-				return r
-			}, line)
-			return truncateLine(strings.TrimSpace(printable))
-		}
-	}
-	return ""
-}
-
-// truncateLine cuts a long output line to avoid oversized error strings.
-func truncateLine(line string) string {
-	const maxLineLength = 256
-	if runes := []rune(line); len(runes) > maxLineLength {
-		return string(runes[:maxLineLength]) + "..."
-	}
-	return line
 }
