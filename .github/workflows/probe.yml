@@ -3,109 +3,39 @@ on: push
 permissions:
   contents: read
 env:
-  BASE: b67aed56c31cec3f5b3f04267a7e8008c73da388
   HF_GREEN: 944ce07d57679d65330d3ef99f61fe1ca7233726
-  HF_RED: b734777b446e82a74155f4a1fb6b67c679b25101
-  HF_REVERT: 7fd1863ac68a7f3e59ad3145024816d3fa3d4ecd
-  PE_GREEN: 2df243427aae3ce8314d9faa03c360f121847b07
 jobs:
-  hg-cases:
+  hg:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        side: [base, green]
+        include:
+          - {hg: "pip-7.2.6", os: ubuntu-latest, py: ""}
+          - {hg: "apt-22.04", os: ubuntu-22.04, py: ""}
+          - {hg: "apt-24.04", os: ubuntu-24.04, py: ""}
+          - {hg: "pip-5.9.3", os: ubuntu-22.04, py: "3.9"}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with: {fetch-depth: 0, persist-credentials: false}
       - uses: actions/setup-go@v7
         with: {go-version: "1.26"}
-      - shell: bash
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then brew install -q bash coreutils mercurial >/dev/null 2>&1; else python3 -m venv /tmp/v && /tmp/v/bin/pip install -q mercurial && echo /tmp/v/bin >> "$GITHUB_PATH"; fi
-      - shell: bash
-        run: |
-          hg --version | head -1; bash --version | head -1; which cksum sha256sum || true
-          sha=$BASE; [ "${{ matrix.side }}" = green ] && sha=$HF_GREEN
-          git worktree add -q /tmp/side "$sha" && (cd /tmp/side && go build -o /tmp/rx ./cmd/ralphex)
-          bash .probe/hf1-cases.sh /tmp/rx /tmp/side/scripts/hg2git/hg2git.sh
-      - if: matrix.side == 'green'
-        shell: bash
-        run: bash /tmp/side/scripts/hg2git/hg2git_test.sh
-  hg-repeat-mutants:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with: {fetch-depth: 0, persist-credentials: false}
-      - shell: bash
-        run: |
-          for leg in red:$HF_RED revert:$HF_REVERT green:$HF_GREEN; do
-            git worktree add -q "/tmp/${leg%%:*}" "${leg#*:}"; ok=0; bad=0
-            for i in $(seq 10); do if (cd "/tmp/${leg%%:*}" && bash scripts/hg2git/hg2git_test.sh > "/tmp/${leg%%:*}.log" 2>&1); then ok=$((ok+1)); else bad=$((bad+1)); fi; done
-            echo "REPEAT ${leg%%:*}: pass $ok, fail $bad"; grep -A1 FAIL "/tmp/${leg%%:*}.log" || true; tail -1 "/tmp/${leg%%:*}.log"
-          done
-          cd /tmp/green; f=scripts/hg2git/hg2git.sh
-          mut() { sed -i "$2" $f; if git diff --quiet; then echo "MUTANT $1: NOT APPLIED"; elif bash scripts/hg2git/hg2git_test.sh > /tmp/m.log 2>&1; then echo "MUTANT $1: SURVIVED"; else echo "MUTANT $1: killed by $(grep -m1 FAIL /tmp/m.log)"; fi; git checkout -q $f; }
-          mut control-comment '1a # nothing'
-          mut diff-head-passed-on 's/== "HEAD" \]\]; then$/== "NOPE" ]]; then/; s/"${1:-}" == "NOPE"/"${1:-}" == "HEAD"/'
-          mut diff-without-git 's/hg diff --git --config/hg diff --config/'
-          mut diff-without-plain 's/HGPLAIN=1 hg diff --git --config/hg diff --git --config/'
-          mut diff-ignorews 's/ --config diff.ignorews=0//'
-          mut diff-ignorewsamount 's/ --config diff.ignorewsamount=0//'
-          mut diff-ignorewseol 's/ --config diff.ignorewseol=0//'
-          mut diff-ignoreblanklines 's/ --config diff.ignoreblanklines=0//'
-          mut diff-without-changed-list '/hg status --modified --added/d'
-          mut diff-failure-hidden 's/diff.ignoreblanklines=0$/diff.ignoreblanklines=0 || true/'
-          mut list-failure-hidden 's/--removed --deleted$/--removed --deleted || true/'
-          mut ls-files-failure-hidden 's/--no-status --print0$/--no-status --print0 || true/'
-          mut status-without-print0 's/ --no-status --print0/ --no-status/'
-          mut status-with-status 's/--unknown --no-status/--unknown/'
-          mut status-without-plain 's/HGPLAIN=1 hg status/hg status/'
-          mut hash-constant 's/cksum < "$2"/echo same/'
-          mut hash-as-argument 's/cksum < "$2"/cksum "$2"/'
-          mut ls-files-any-args 's/if \[\[ "$\*" == "-z --others --exclude-standard" \]\]/if true/'
-          mut hash-any-args 's/if \[\[ $# -eq 2 \&\& "$1" == "--" \]\]/if true/'
-          mut hash-any-count 's/$# -eq 2 \&\& "$1" == "--"/"$1" == "--"/'
-          mut hash-any-flag 's/$# -eq 2 \&\& "$1" == "--"/$# -eq 2/'
-          mut diff-exit-1 's/--removed --deleted$/--removed --deleted; exit 1/'
-  pattern-mutants:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with: {fetch-depth: 0, persist-credentials: false}
-      - uses: actions/setup-go@v7
-        with: {go-version: "1.26"}
-      - shell: bash
-        run: |
-          git worktree add -q /tmp/pe "$PE_GREEN"; cd /tmp/pe
-          mut() { sed -i "$3" "$2"; if git diff --quiet; then echo "MUTANT $1: NOT APPLIED"; elif go test ./pkg/executor ./pkg/processor > /tmp/m.log 2>&1; then echo "MUTANT $1: SURVIVED"; else echo "MUTANT $1: red, $(grep -m1 -E -- '--- FAIL|build failed|declared and not' /tmp/m.log)"; fi; git checkout -q "$2"; }
-          x=pkg/executor; p=pkg/processor/execution_policy.go
-          mut control $x/codex.go '1i // nothing'
-          mut codex-limit $x/codex.go '/LimitPatternError{/s/Line: matchedLine(text, pattern), //'
-          mut codex-error $x/codex.go '/PatternMatchError{/s/Line: matchedLine(text, pattern), //'
-          mut codex-limit-no-stderr $x/codex.go 's/{stdoutContent, stderr.limitLine}/{stdoutContent}/'
-          mut codex-error-no-stderr $x/codex.go 's/{stdoutContent, stderr.errorLine}/{stdoutContent}/'
-          mut codex-last-limit $x/codex.go 's/\*limitLine == "" \&\& //'
-          mut codex-last-error $x/codex.go 's/\*errorLine == "" \&\& //'
-          mut codex-limit-order $x/codex.go 's/{stdoutContent, stderr.limitLine}/{stderr.limitLine, stdoutContent}/'
-          mut codex-error-order $x/codex.go 's/{stdoutContent, stderr.errorLine}/{stderr.errorLine, stdoutContent}/'
-          mut last-line $x/executor.go 's/for line := range strings.Lines(output) {/for _, line := range slices.Backward(slices.Collect(strings.Lines(output))) {/; s/^\t"strings"$/\t"slices"\n\t"strings"/'
-          mut custom-limit $x/custom.go '/LimitPatternError{/s/Line: matchedLine(output, pattern), //'
-          mut custom-error $x/custom.go '/PatternMatchError{/s/Line: matchedLine(output, pattern), //'
-          mut claude-limit $x/executor.go '/&LimitPatternError{/s/Line: matchedLine(patternText, pattern), //'
-          mut claude-error $x/executor.go '/&PatternMatchError{/s/Line: matchedLine(patternText, pattern), //'
-          mut claude-retry $x/executor.go '/&RetryPatternError{/s/, Line: matchedLine(patternText, pattern)//'
-          mut no-trim $x/executor.go 's/truncateLine(strings.TrimSpace(printable))/truncateLine(printable)/'
-          mut no-truncate $x/executor.go 's/truncateLine(strings.TrimSpace(printable))/strings.TrimSpace(printable)/'
-          mut control-kept $x/executor.go 's/if unicode.IsControl(r) {/if unicode.IsControl(r) \&\& false {/'
-          mut truncate-257 $x/executor.go 's/maxLineLength = 256/maxLineLength = 257/'
-          mut line-case $x/executor.go 's/strings.Contains(strings.ToLower(line), patternLower)/strings.Contains(line, patternLower)/'
-          mut pattern-case $x/executor.go 's/patternLower := strings.ToLower(pattern)/patternLower := pattern/'
-          mut print-retry $p '/output: %s", toolName, retryErr.Line/d'
-          mut print-wait $p '/output: %s", toolName, limitErr.Line/d'
-          mut print-error $p '/output: %s", tool, patternErr.Line/d'
-          mut print-limit $p '/output: %s", tool, limitErr.Line/d'
+      - if: matrix.py != ''
+        uses: actions/setup-python@v6
+        with: {python-version: "${{ matrix.py }}"}
+      - run: |
+          case "${{ matrix.hg }}" in
+            apt-*) sudo apt-get update -qq; sudo apt-get install -qq -y mercurial >/dev/null;;
+            pip-*) v="${{ matrix.hg }}"; python3 -m venv /tmp/v; /tmp/v/bin/pip install -q setuptools "mercurial==${v#pip-}"; echo /tmp/v/bin >> "$GITHUB_PATH";;
+          esac
+      - run: |
+          hg --version | head -1
+          git worktree add -q "/tmp/side dir" "$HF_GREEN"; (cd "/tmp/side dir" && go build -o /tmp/rx ./cmd/ralphex)
+          s="/tmp/side dir/scripts/hg2git/hg2git.sh"
+          echo "== the 33 cases of the hunt, fix"; bash .probe/hf1-cases.sh /tmp/rx "$s" | sed 's/^/HUNT /'
+          { sed -n '1,/^go_()/p' .probe/hf1-cases.sh; cat .probe/r194.txt; tail -2 .probe/hf1-cases.sh; } > /tmp/mine.sh
+          echo "== own cases, fix"; time bash /tmp/mine.sh /tmp/rx "$s" | sed 's/^/FIX /'
+          sed 's/hg diff --git --config/hg diff --git --subrepos --config/; s/hg status --modified/hg status --subrepos --modified/; s/hg status --unknown/hg status --subrepos --unknown/' "$s" > /tmp/subs.sh; chmod +x /tmp/subs.sh; diff "$s" /tmp/subs.sh || true
+          echo "== own cases, with --subrepos"; bash /tmp/mine.sh /tmp/rx /tmp/subs.sh | sed 's/^/SUBS /'
+      - run: bash .probe/r194-git.sh /tmp/rx
