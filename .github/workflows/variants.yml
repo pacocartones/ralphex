@@ -1,0 +1,25 @@
+name: variants
+on: push
+permissions:
+  contents: read
+jobs:
+  variants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.26"}
+      - shell: bash
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q mercurial && export PATH="/tmp/v/bin:$PATH"
+          git worktree add -q /tmp/side 944ce07d57679d65330d3ef99f61fe1ca7233726 && (cd /tmp/side && go build -o /tmp/rx ./cmd/ralphex)
+          s=/tmp/side/scripts/hg2git/hg2git.sh
+          v() { cp $s /tmp/$1.sh; sed -i "$2" /tmp/$1.sh; if cmp -s $s /tmp/$1.sh; then echo "$1 NOT APPLIED"; return; fi; bash .probe/hf1-cases.sh /tmp/rx /tmp/$1.sh > /tmp/$1.out 2>&1; }
+          v only-the-two-commands 's/elif \[\[ "$\*" == "HEAD" \]\]; then/elif false; then/' &
+          v without-list '/hg status --modified --added/d' &
+          v without-ignore-flags 's/ --config diff.ignorews=0 --config diff.ignorewsamount=0//; s/--config diff.ignorewseol=0 --config diff.ignoreblanklines=0//' &
+          wait
+          bash .probe/hf1-cases.sh /tmp/rx $s > /tmp/fix.out 2>&1
+          for n in only-the-two-commands without-list without-ignore-flags; do echo "VARIANT $n, rows that differ from the fix:"; diff /tmp/fix.out /tmp/$n.out | grep '^>' || echo none; done
