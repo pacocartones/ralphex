@@ -52,6 +52,10 @@ if [[ "$1" == "diff" ]]; then
     printf '%s\n' "${HG_STUB_DIFF:-}"
     exit "${HG_STUB_DIFF_EXIT:-0}"
 fi
+if [[ "$*" == "status --unknown --no-status --print0" ]]; then
+    printf 'HGPLAIN=%s new file.txt\0b.txt\0' "${HGPLAIN:-}"
+    exit 0
+fi
 if [[ "$1" == "status" ]]; then
     printf 'M plan.md\n'
     printf '%s\n' "$HG_STUB_STATUS_STDERR" >&2
@@ -163,6 +167,54 @@ elif [[ "$got" == "hg2git: diff: hg diff against master failed" ]]; then
 else
     fail "a failed hg diff should name the base" "got: $got"
 fi
+
+echo "test: diff HEAD asks hg for the uncommitted changes, not for a file named HEAD"
+(cd "$hg_stub_dir" && PATH="$hg_stub_dir:$PATH" "$SCRIPT" diff HEAD > /dev/null)
+got=$(cat "$hg_stub_dir/diff-call")
+if [[ "$got" == "HGPLAIN=1 HGPLAINEXCEPT= diff --git" ]]; then
+    pass "hg diff runs without a file name"
+else
+    fail "hg diff should run without a file name" "got: $got"
+fi
+
+echo "test: ls-files lists untracked files separated by NUL"
+if got=$(cd "$hg_stub_dir" && PATH="$hg_stub_dir:$PATH" "$SCRIPT" ls-files -z --others --exclude-standard 2>&1 | tr '\0' '|') \
+    && [[ "$got" == "HGPLAIN=1 new file.txt|b.txt|" ]]; then
+    pass "untracked files come from hg status"
+else
+    fail "untracked files should come from hg status" "got: $got"
+fi
+
+echo "test: hash-object changes with the content of the file"
+printf 'one\n' > "$hg_stub_dir/-new file.txt"
+first=$(cd "$hg_stub_dir" && "$SCRIPT" hash-object -- "-new file.txt" 2>&1) || true
+again=$(cd "$hg_stub_dir" && "$SCRIPT" hash-object -- "-new file.txt" 2>&1) || true
+printf 'two\n' > "$hg_stub_dir/-new file.txt"
+second=$(cd "$hg_stub_dir" && "$SCRIPT" hash-object -- "-new file.txt" 2>&1) || true
+if [[ -n "$first" && "$first" == "$again" && "$first" != "$second" ]]; then
+    pass "the hash is stable and follows the content"
+else
+    fail "the hash should be stable and follow the content" "got: $first, $again, $second"
+fi
+
+echo "test: hash-object fails for a file that is gone"
+if (cd "$hg_stub_dir" && "$SCRIPT" hash-object -- gone.txt > /dev/null 2>&1); then
+    fail "hash-object of a missing file should fail"
+else
+    pass "hash-object of a missing file fails"
+fi
+
+echo "test: ls-files and hash-object refuse other arguments"
+for args in "ls-files --others" "hash-object -w"; do
+    # shellcheck disable=SC2086 # the words are separate arguments
+    if got=$(cd "$hg_stub_dir" && PATH="$hg_stub_dir:$PATH" "$SCRIPT" $args 2>&1); then
+        fail "$args should fail" "got: $got"
+    elif [[ "$got" == "hg2git: ${args%% *}: unsupported arguments: ${args#* }" ]]; then
+        pass "$args is refused"
+    else
+        fail "$args should name the unsupported arguments" "got: $got"
+    fi
+done
 
 echo "test: status --porcelain reports a failed hg status"
 if got=$(cd "$hg_stub_dir" && HG_STUB_STATUS_STDERR="abort: invalid pattern" HG_STUB_STATUS_EXIT=255 \
